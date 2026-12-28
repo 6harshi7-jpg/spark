@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Spark</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/lib/marked.umd.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
   <style>
     :root {
@@ -985,25 +986,59 @@
       });
     }
 
-    function renderMarkdownInto(el, text) {
-      const raw = String(text || "");
-      if (typeof marked !== "undefined" && typeof DOMPurify !== "undefined") {
-        el.innerHTML = DOMPurify.sanitize(marked.parse(raw, { gfm: true, breaks: true }));
-        el.querySelectorAll("a").forEach((a) => {
-          a.target = "_blank";
-          a.rel = "noopener noreferrer";
-        });
-        el.querySelectorAll("table").forEach((tbl) => {
-          const wrap = document.createElement("div");
-          wrap.className = "md-table-wrap";
-          tbl.parentNode.insertBefore(wrap, tbl);
-          wrap.appendChild(tbl);
-        });
-      } else {
-        el.textContent = raw;
-      }
-    }
+    function normalizeMarkdownTables(raw) {
+   const lines = String(raw || "").replace(/\r\n?/g, "\n").split("\n");
+   const out = [];
+   let inFence = false;
+   let inTable = false;
+   const isSepRow = (line) => /^\s*\|?\s*:?[-–—]{1,}:?\s*(\|\s*:?[-–—]{1,}:?\s*)+\|?\s*$/.test(line);
 
+   for (let i = 0; i < lines.length; i++) {
+     const line = lines[i];
+     if (/^\s*```/.test(line)) {
+       inFence = !inFence;
+       inTable = false;
+       out.push(line);
+       continue;
+     }
+     if (!inFence && i + 1 < lines.length && line.includes("|") && isSepRow(lines[i + 1])) {
+       if (out.length > 0 && out[out.length - 1].trim() !== "") out.push("");
+       out.push(line.trim());
+       inTable = true;
+       continue;
+     }
+     if (inTable) {
+       if (line.trim() === "" || !line.includes("|")) {
+         inTable = false;
+         out.push(line);
+       } else {
+         out.push(isSepRow(line) ? line.trim().replace(/[–—]/g, "---") : line.trim());
+       }
+       continue;
+     }
+     out.push(line);
+   }
+   return out.join("\n");
+ }
+
+ function renderMarkdownInto(el, text) {
+   const clean = normalizeMarkdownTables(text);
+   if (typeof marked !== "undefined" && typeof DOMPurify !== "undefined") {
+     el.innerHTML = DOMPurify.sanitize(marked.parse(clean, { gfm: true, breaks: true }));
+     el.querySelectorAll("a").forEach((a) => {
+       a.target = "_blank";
+       a.rel = "noopener noreferrer";
+     });
+     el.querySelectorAll("table").forEach((tbl) => {
+       const wrap = document.createElement("div");
+       wrap.className = "md-table-wrap";
+       tbl.parentNode.insertBefore(wrap, tbl);
+       wrap.appendChild(tbl);
+     });
+   } else {
+     el.textContent = clean;
+   }
+ }
     function appendMessageDOM(type, text) {
       welcomeScreen.style.display = "none";
       if (type === "tool") {
