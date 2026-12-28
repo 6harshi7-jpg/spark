@@ -680,7 +680,10 @@
     }
     function saveJSON(key, val) { localStorage.setItem(key, JSON.stringify(val)); }
     function getApiKey() { return (localStorage.getItem(STORAGE_KEYS.apiKey) || "").trim(); }
-    function todayISO() { return new Date().toISOString().slice(0, 10); }
+    function todayISO() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    }
 
     // --- DOM Refs ---
     const sidebar = document.getElementById("sidebar");
@@ -1206,11 +1209,16 @@
     const TOOL_FUNCTIONS = {
       add_task({ title }) {
         const tasks = loadJSON(STORAGE_KEYS.tasks, []);
-        tasks.push({ title: String(title), done: false });
+        const clean = String(title || "").trim();
+        if (!clean) return "Empty task ignored.";
+        if (tasks.some((t) => !t.done && t.title.toLowerCase() === clean.toLowerCase())) {
+          return `Task already exists: '${clean}'`;
+        }
+        tasks.push({ title: clean, done: false });
         saveJSON(STORAGE_KEYS.tasks, tasks);
         renderTasks();
         scheduleCloudPush();
-        return `Added task #${tasks.length}: '${title}'`;
+        return clean;
       },
       list_tasks() {
         const tasks = loadJSON(STORAGE_KEYS.tasks, []);
@@ -1247,7 +1255,7 @@
         saveJSON(STORAGE_KEYS.notes, notes);
         renderNotes();
         scheduleCloudPush();
-        return `Saved note '${name}'.`;
+        return name;
       },
       read_note({ filename }) {
         const name = cleanNoteName(filename);
@@ -1258,21 +1266,54 @@
         const names = Object.keys(loadJSON(STORAGE_KEYS.notes, {})).sort();
         return names.length ? names.join(", ") : "No notes saved.";
       },
-      log_health({ date, category, sleep_hours, water_glasses, mood, notes }) {
+      log_health({ date, category, sleep_hours, water_glasses, water_add, mood, notes }) {
         const logs = loadJSON(STORAGE_KEYS.health, []);
-        const entry = {
-          date: date || todayISO(),
-          category: category || "Daily Check-in",
-          sleep: typeof sleep_hours === "number" ? sleep_hours : null,
-          water: typeof water_glasses === "number" ? water_glasses : null,
-          mood: typeof mood === "number" ? mood : null,
-          notes: String(notes || "").trim()
-        };
-        logs.unshift(entry);
+        const entryDate = date || todayISO();
+        const entryCat = category || "Daily Check-in";
+        const cleanNotes = String(notes || "").trim();
+
+        const sleepVal = typeof sleep_hours === "number" && !Number.isNaN(sleep_hours) ? sleep_hours : null;
+        const waterVal = typeof water_glasses === "number" && !Number.isNaN(water_glasses) ? water_glasses : null;
+        const waterAddVal = typeof water_add === "number" && !Number.isNaN(water_add) ? water_add : null;
+        const moodVal = typeof mood === "number" && !Number.isNaN(mood) ? mood : null;
+
+        // Smart-merge Daily Check-ins from the same day so casual updates don't create duplicates
+        const existing = entryCat === "Daily Check-in"
+          ? logs.find((l) => l.date === entryDate && (l.category || "Daily Check-in") === "Daily Check-in")
+          : null;
+
+        let target;
+        if (existing) {
+          if (sleepVal !== null) existing.sleep = sleepVal;
+          if (waterVal !== null) existing.water = waterVal;
+          else if (waterAddVal !== null) existing.water = (existing.water || 0) + waterAddVal;
+          if (moodVal !== null) existing.mood = moodVal;
+          if (cleanNotes && !(existing.notes || "").toLowerCase().includes(cleanNotes.toLowerCase())) {
+            existing.notes = existing.notes ? `${existing.notes} | ${cleanNotes}` : cleanNotes;
+          }
+          target = existing;
+        } else {
+          target = {
+            date: entryDate,
+            category: entryCat,
+            sleep: sleepVal,
+            water: waterVal !== null ? waterVal : (waterAddVal !== null ? waterAddVal : null),
+            mood: moodVal,
+            notes: cleanNotes
+          };
+          logs.unshift(target);
+        }
+
         saveJSON(STORAGE_KEYS.health, logs);
         renderHealth();
         scheduleCloudPush();
-        return `Logged health entry for ${entry.date} (${entry.category}).`;
+
+        const parts = [];
+        if (sleepVal !== null) parts.push(`Sleep ${target.sleep}h`);
+        if (waterVal !== null || waterAddVal !== null) parts.push(`Water ${target.water} gl`);
+        if (moodVal !== null) parts.push(`Mood ${target.mood}/5`);
+        if (cleanNotes) parts.push(cleanNotes.slice(0, 45));
+        return `${entryCat} (${parts.join(", ") || entryDate})`;
       },
       get_health_summary({ limit }) {
         const logs = loadJSON(STORAGE_KEYS.health, []).slice(0, Number(limit) || 7);
@@ -1285,13 +1326,27 @@
         const mem = loadJSON(STORAGE_KEYS.memory, []);
         const clean = String(fact || "").trim();
         if (!clean) return "Empty fact ignored.";
-        if (!mem.includes(clean)) {
+        const norm = clean.toLowerCase().replace(/[^a-z0-9]/g, "");
+        const exists = mem.some((m) => m.toLowerCase().replace(/[^a-z0-9]/g, "") === norm);
+        if (!exists) {
           mem.push(clean);
-          saveJSON(STORAGE_KEYS.memory, mem.slice(-25));
+          saveJSON(STORAGE_KEYS.memory, mem.slice(-40));
           renderMemory();
           scheduleCloudPush();
+          return clean;
         }
-        return `Saved to personal memory: '${clean}'`;
+        return `Already remembered: '${clean}'`;
+      },
+      forget_fact({ keyword }) {
+        const mem = loadJSON(STORAGE_KEYS.memory, []);
+        const kw = String(keyword || "").trim().toLowerCase();
+        if (!kw) return "No keyword provided.";
+        const next = mem.filter((m) => !m.toLowerCase().includes(kw));
+        if (next.length === mem.length) return `No memory matching '${keyword}' found.`;
+        saveJSON(STORAGE_KEYS.memory, next);
+        renderMemory();
+        scheduleCloudPush();
+        return `Forgot memory matching '${keyword}'`;
       },
       open_in_browser({ url }) {
         return `Opened ${openInBuiltInBrowser(url)} inside Spark's Web Panel.`;
@@ -1301,31 +1356,76 @@
       }
     };
 
+    const WRITE_TOOL_META = {
+      log_health: { key: STORAGE_KEYS.health, label: "Health Log", render: renderHealth },
+      remember_fact: { key: STORAGE_KEYS.memory, label: "Memory", render: renderMemory },
+      forget_fact: { key: STORAGE_KEYS.memory, label: "Memory", render: renderMemory },
+      add_task: { key: STORAGE_KEYS.tasks, label: "Tasks", render: renderTasks },
+      save_note: { key: STORAGE_KEYS.notes, label: "Notes", render: renderNotes }
+    };
+
     const TOOLS_SCHEMA = [
-      { type: "function", function: { name: "add_task", description: "Add a task.", parameters: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } } },
+      { type: "function", function: { name: "add_task", description: "Proactively add a task whenever the user mentions something concrete they need or plan to do.", parameters: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } } },
       { type: "function", function: { name: "list_tasks", description: "List all tasks.", parameters: { type: "object", properties: {} } } },
       { type: "function", function: { name: "complete_task", description: "Complete a task by 1-based number.", parameters: { type: "object", properties: { task_number: { type: "integer" } }, required: ["task_number"] } } },
       { type: "function", function: { name: "delete_task", description: "Delete a task by 1-based number.", parameters: { type: "object", properties: { task_number: { type: "integer" } }, required: ["task_number"] } } },
       { type: "function", function: { name: "save_note", description: "Save a text note.", parameters: { type: "object", properties: { filename: { type: "string" }, content: { type: "string" } }, required: ["filename", "content"] } } },
       { type: "function", function: { name: "read_note", description: "Read a saved note.", parameters: { type: "object", properties: { filename: { type: "string" } }, required: ["filename"] } } },
       { type: "function", function: { name: "list_notes", description: "List saved notes.", parameters: { type: "object", properties: {} } } },
-      { type: "function", function: { name: "log_health", description: "Log a daily health check-in, workout, or report note.", parameters: { type: "object", properties: { date: { type: "string" }, category: { type: "string" }, sleep_hours: { type: "number" }, water_glasses: { type: "number" }, mood: { type: "integer" }, notes: { type: "string" } } } } },
+      { type: "function", function: { name: "log_health", description: "Automatically log health data whenever the user casually mentions sleep, water intake, workouts, symptoms, weight, mood, medications, or checkup/lab notes. Daily Check-ins auto-merge for the same date.", parameters: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD (defaults to today)" }, category: { type: "string", enum: ["Daily Check-in", "Workout", "Report / Checkup"] }, sleep_hours: { type: "number" }, water_glasses: { type: "number", description: "Total glasses today" }, water_add: { type: "number", description: "Additional glasses just drunk" }, mood: { type: "integer", description: "1 to 5" }, notes: { type: "string" } } } } },
       { type: "function", function: { name: "get_health_summary", description: "Read recent health log entries.", parameters: { type: "object", properties: { limit: { type: "integer" } } } } },
-      { type: "function", function: { name: "remember_fact", description: "Save an important personal fact or preference to long-term memory.", parameters: { type: "object", properties: { fact: { type: "string" } }, required: ["fact"] } } },
+      { type: "function", function: { name: "remember_fact", description: "Automatically save any lasting personal fact, preference, allergy, health condition, goal, location, or routine shared in normal conversation without needing the user to say 'remember that'.", parameters: { type: "object", properties: { fact: { type: "string", description: "Short standalone fact about the user" } }, required: ["fact"] } } },
+      { type: "function", function: { name: "forget_fact", description: "Remove an outdated or corrected personal fact from memory.", parameters: { type: "object", properties: { keyword: { type: "string" } }, required: ["keyword"] } } },
       { type: "function", function: { name: "open_in_browser", description: "Open a URL inside Spark's split-screen Web Panel.", parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] } } },
       { type: "function", function: { name: "get_device_info", description: "Get current date/time.", parameters: { type: "object", properties: {} } } }
     ];
 
     function buildSystemPrompt() {
       const mem = loadJSON(STORAGE_KEYS.memory, []);
-      const memBlock = mem.length ? "\nUser facts you remember:\n- " + mem.join("\n- ") : "";
+      const memBlock = mem.length ? "\nUser facts you already remember:\n- " + mem.join("\n- ") : "";
+      const today = todayISO();
+      const todayHealth = loadJSON(STORAGE_KEYS.health, []).filter((e) => e.date === today);
+      const healthBlock = todayHealth.length
+        ? `\nHealth already logged today (${today}):\n- ` + todayHealth.map((e) =>
+            `[${e.category}] sleep:${e.sleep ?? "-"}h water:${e.water ?? "-"} mood:${e.mood ?? "-"}/5 ${e.notes || ""}`
+          ).join("\n- ")
+        : "";
+
       return (
-        "You are Spark, a helpful, concise personal assistant. " +
-        "Use your tools to manage tasks, notes, health logs, personal memory, and the built-in Web Panel. " +
-        "For health logs, encourage healthy habits and remind the user you are not a doctor for medical issues. " +
-        "Never output raw base64 image data; draw sprites with Canvas shapes instead." +
-        memBlock
+        `You are Spark, a helpful, concise personal assistant. Today's local date is ${today}.\n` +
+        "PROACTIVE AUTO-SAVE RULES (run these automatically without waiting for 'remember that' or 'log this'):\n" +
+        "1. Health (`log_health`): Whenever the user mentions sleep, water, workouts, symptoms, weight, meals/diet issues, mood/energy, medications, or medical checkups, silently call `log_health`. Use 'Daily Check-in' for daily metrics/symptoms (use `water_add` when they drank extra glasses), 'Workout' for exercise, and 'Report / Checkup' for checkup notes. Skip if identical data is already logged today.\n" +
+        "2. Personal Memory (`remember_fact`): Whenever the user reveals a lasting fact, preference, allergy, condition, goal, job/study detail, or routine, silently save a short standalone fact with `remember_fact`. Do not duplicate facts already listed below, and ignore temporary chatter. Use `forget_fact` if something changed.\n" +
+        "3. Tasks (`add_task`): When the user states something concrete they need to do, proactively add it with `add_task`.\n" +
+        "4. Reply naturally to the user's message—the UI already displays an auto-save confirmation badge.\n" +
+        "5. For health topics, encourage healthy habits and remind the user you are not a doctor for medical issues. Never output raw base64 image data." +
+        memBlock +
+        healthBlock
       );
+    }
+
+    function appendAutoSavePill(label, summary, onUndo) {
+      welcomeScreen.style.display = "none";
+      const pill = document.createElement("div");
+      pill.className = "tool-pill saved";
+      const textSpan = document.createElement("span");
+      textSpan.textContent = `Auto-saved to ${label}: ${summary} ✓`;
+      pill.appendChild(textSpan);
+      if (typeof onUndo === "function") {
+        const undoBtn = document.createElement("button");
+        undoBtn.type = "button";
+        undoBtn.className = "tool-undo";
+        undoBtn.textContent = "Undo";
+        undoBtn.addEventListener("click", () => {
+          onUndo();
+          textSpan.textContent = `Undone (${label})`;
+          undoBtn.remove();
+          pill.classList.remove("saved");
+        });
+        pill.appendChild(undoBtn);
+      }
+      chatLog.appendChild(pill);
+      chatScroll.scrollTop = chatScroll.scrollHeight;
     }
 
     function buildWorkingMessages(history, maxChars = 9000) {
@@ -1386,11 +1486,32 @@
             const fnName = tc.function.name;
             let args = {};
             try { args = typeof tc.function.arguments === "string" ? JSON.parse(tc.function.arguments || "{}") : (tc.function.arguments || {}); } catch {}
-            appendMessageDOM("tool", `Running ${fnName}...`);
+
+            const meta = WRITE_TOOL_META[fnName];
+            const prevRaw = meta ? localStorage.getItem(meta.key) : null;
             const fn = TOOL_FUNCTIONS[fnName];
             let result;
-            if (fn) { try { result = fn(args); } catch (err) { result = `Tool error: ${err.message}`; } }
-            else { result = `Unknown tool: ${fnName}`; }
+            if (fn) {
+              try { result = fn(args); }
+              catch (err) { result = `Tool error: ${err.message}`; }
+            } else {
+              result = `Unknown tool: ${fnName}`;
+            }
+
+            if (meta) {
+              const changed = localStorage.getItem(meta.key) !== prevRaw;
+              if (changed) {
+                appendAutoSavePill(meta.label, String(result), () => {
+                  if (prevRaw === null) localStorage.removeItem(meta.key);
+                  else localStorage.setItem(meta.key, prevRaw);
+                  meta.render();
+                  scheduleCloudPush();
+                });
+              }
+            } else {
+              appendMessageDOM("tool", `Running ${fnName}...`);
+            }
+
             workingMessages.push({ role: "tool", tool_call_id: tc.id, name: fnName, content: String(result) });
           }
         }
