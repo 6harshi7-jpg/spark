@@ -4,8 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Spark</title>
-  <link rel="manifest" href="./manifest.json" />
-<meta name="theme-color" content="#131314" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
@@ -237,6 +235,24 @@
       border-radius: 999px;
       align-self: flex-start;
     }
+    .tool-pill.saved {
+      color: var(--success);
+      border-color: #2f4f39;
+      background: #16241b;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .tool-undo {
+      background: transparent;
+      border: 1px solid #2f4f39;
+      color: var(--text-muted);
+      border-radius: 999px;
+      padding: 1px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .tool-undo:hover { color: var(--danger); border-color: var(--danger); }
     .sys-pill {
       font-size: 13px;
       color: var(--warn);
