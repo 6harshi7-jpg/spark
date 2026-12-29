@@ -1686,6 +1686,39 @@
         scheduleCloudPush();
         return `Forgot memory matching '${keyword}'`;
       },
+      async web_search({ query }) {
+        const cleanQuery = String(query || "").trim();
+        if (!cleanQuery) return "Empty search query.";
+        const resp = await fetch(GROQ_CHAT_URL, {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + getApiKey(), "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: MODEL_ID,
+            messages: [
+              {
+                role: "system",
+                content:
+                  `You are a live web researcher. Today's local date is ${todayISO()}. ` +
+                  "Always use browser_search to look up live facts, cinema showtimes, or real YouTube watch URLs (https://www.youtube.com/watch?v=...). " +
+                  "Return concise, factual results with exact working URLs from the pages you actually read."
+              },
+              { role: "user", content: cleanQuery }
+            ],
+            tools: [{ type: "browser_search" }],
+            tool_choice: "auto",
+            temperature: 0.2,
+            max_completion_tokens: 4000
+          })
+        });
+        if (!resp.ok) throw new Error(`Web Search Error ${resp.status}: ${await resp.text()}`);
+        const data = await resp.json();
+        const msg = data.choices?.[0]?.message || {};
+        const usedSearch = Array.isArray(msg.executed_tools) && msg.executed_tools.length > 0;
+        const text = (msg.content || "").trim();
+        return usedSearch
+          ? `[Live Web Search Results]\n${text}`
+          : `[Live search returned no pages — tell the user you could not fetch live results]\n${text}`;
+      },
       open_in_browser({ url }) {
         return `Opened ${openInBuiltInBrowser(url)} inside Spark's Web Panel.`;
       },
@@ -1714,7 +1747,8 @@
       { type: "function", function: { name: "get_health_summary", description: "Read recent health log entries.", parameters: { type: "object", properties: { limit: { type: "integer" } } } } },
       { type: "function", function: { name: "remember_fact", description: "Automatically save any lasting personal fact, preference, allergy, health condition, goal, location, or routine shared in normal conversation without needing the user to say 'remember that'.", parameters: { type: "object", properties: { fact: { type: "string", description: "Short standalone fact about the user" } }, required: ["fact"] } } },
       { type: "function", function: { name: "forget_fact", description: "Remove an outdated or corrected personal fact from memory.", parameters: { type: "object", properties: { keyword: { type: "string" } }, required: ["keyword"] } } },
-      { type: "function", function: { name: "open_in_browser", description: "Open a URL inside Spark's split-screen Web Panel.", parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] } } },
+      { type: "function", function: { name: "web_search", description: "Search the live internet for real-time info: movie showtimes, YouTube videos & exact watch URLs, news, prices, or current events. ALWAYS use this when looking up live information.", parameters: { type: "object", properties: { query: { type: "string", description: "Specific search query including cinema/location and today's date when relevant" } }, required: ["query"] } } },
+      { type: "function", function: { name: "open_in_browser", description: "ONLY call when the user explicitly asks to open a website inside the Web Panel. NEVER use this to search for showtimes, YouTube videos, or live info—call web_search instead.", parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] } } },
       { type: "function", function: { name: "get_device_info", description: "Get current date/time.", parameters: { type: "object", properties: {} } } }
     ];
 
@@ -1735,10 +1769,10 @@
         "1. Health (`log_health`): Whenever the user mentions sleep, water, workouts, symptoms, weight, meals/diet issues, mood/energy, medications, or medical checkups, silently call `log_health`. Use 'Daily Check-in' for daily metrics/symptoms (use `water_add` when they drank extra glasses), 'Workout' for exercise, and 'Report / Checkup' for checkup notes. Skip if identical data is already logged today.\n" +
         "2. Personal Memory (`remember_fact`): Whenever the user reveals a lasting fact, preference, allergy, condition, goal, job/study detail, or routine, silently save a short standalone fact with `remember_fact`. Do not duplicate facts already listed below, and ignore temporary chatter. Use `forget_fact` if something changed.\n" +
         "3. Tasks (`add_task`): When the user states something concrete they need to do, proactively add it with `add_task`.\n" +
-        "4. Reply naturally to the user's message—the UI already displays an auto-save confirmation badge.\n" +
-        "5. For health topics, encourage healthy habits and remind the user you are not a doctor for medical issues. Never output raw base64 image data." +
-        "6. Live Web & Movie Showtime Research (`browser_search`): Use live web search for current events, YouTube lookups, and cinema showtimes (e.g., GSC, TGV, or whichever cinema the user asks for). Present showtimes in a clean Markdown table (Cinema | Time | Format/Hall | Booking Link). If asked about exact individual seats still open, explain clearly that live showtimes and direct booking links are shown, while real-time interactive seat maps require tapping the booking link.\n" +
-        "7. YouTube Videos: When the user asks to find, watch, or summarize a YouTube video, use live web search to get the real `https://www.youtube.com/watch?v=...` URL and include it in your reply—the UI automatically renders an inline playable YouTube player. Only call `open_in_browser` if they ask to open it in the Web Panel." +
+        "4. Reply naturally to the user's message—the UI already displays an auto-save confirmation badge. NEVER claim you added a task, note, memory, or health entry unless you actually called that tool in this turn.\n" +
+        "5. For health topics, encourage healthy habits and remind the user you are not a doctor for medical issues. Never output raw base64 image data.\n" +
+        `6. Live Web & Movie Showtime Research (\`web_search\`): ALWAYS call \`web_search\` (never \`open_in_browser\`) for current events, YouTube video lookups, or cinema showtimes, using today's real date (${today}). Present showtimes in a clean Markdown table (Cinema | Movie | Times | Format | Booking Link). If asked about exact individual seats still open, explain clearly that live showtimes and booking links are shown, while real-time interactive seat maps require tapping the booking link.\n` +
+        "7. YouTube Videos: Call `web_search` to find real `https://www.youtube.com/watch?v=...` URLs and include the full link in your reply—the UI automatically renders a playable inline YouTube player. Only call `open_in_browser` if the user explicitly asks to open a site in the Web Panel." +
         memBlock +
         healthBlock
       );
@@ -1797,19 +1831,16 @@
     }
 
     async function callGroq(apiKey, messages, useVision = false) {
-      const requestTools = useVision
-        ? TOOLS_SCHEMA
-        : [...TOOLS_SCHEMA, { type: "browser_search" }];
       const resp = await fetch(GROQ_CHAT_URL, {
         method: "POST",
         headers: { "Authorization": "Bearer " + apiKey, "Content-Type": "application/json" },
         body: JSON.stringify({
           model: useVision ? VISION_MODEL_ID : MODEL_ID,
           messages,
-          tools: requestTools,
+          tools: TOOLS_SCHEMA,
           tool_choice: "auto",
           temperature: 0.4,
-          max_tokens: useVision ? 1500 : 2500
+          max_completion_tokens: 2000
         })
       });
       if (!resp.ok) throw new Error(`API Error ${resp.status}: ${await resp.text()}`);
@@ -1860,10 +1891,16 @@
 
             const meta = WRITE_TOOL_META[fnName];
             const prevRaw = meta ? localStorage.getItem(meta.key) : null;
+            if (!meta) {
+              appendMessageDOM(
+                "tool",
+                fnName === "web_search" ? `Searching the live web: "${args.query || ""}"...` : `Running ${fnName}...`
+              );
+            }
             const fn = TOOL_FUNCTIONS[fnName];
             let result;
             if (fn) {
-              try { result = fn(args); }
+              try { result = await fn(args); }
               catch (err) { result = `Tool error: ${err.message}`; }
             } else {
               result = `Unknown tool: ${fnName}`;
@@ -1879,8 +1916,6 @@
                   scheduleCloudPush();
                 });
               }
-            } else {
-              appendMessageDOM("tool", `Running ${fnName}...`);
             }
 
             workingMessages.push({ role: "tool", tool_call_id: tc.id, name: fnName, content: String(result) });
