@@ -257,6 +257,49 @@
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
     }
+    .yt-card {
+      margin-top: 10px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      background: #17181a;
+      max-width: 520px;
+    }
+    .yt-card-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 11px;
+      background: #202225;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .yt-card-actions { display: flex; align-items: center; gap: 8px; }
+    .yt-dock-btn {
+      background: #2b2d30;
+      color: var(--text-main);
+      border: none;
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .yt-dock-btn:hover { background: #383b40; }
+    .yt-frame-wrap {
+      position: relative;
+      width: 100%;
+      padding-top: 56.25%;
+      background: #000;
+    }
+    .yt-frame-wrap iframe {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: none;
+    }
     .tool-pill {
       font-size: 12px;
       color: var(--text-muted);
@@ -1062,17 +1105,27 @@
         return "https://en.wikipedia.org/wiki/Special:Search?search=" + encodeURIComponent(raw);
       }
     }
-    function toEmbedUrl(url) {
+    function extractYouTubeId(url) {
       try {
         const u = new URL(url);
-        if (u.hostname.includes("youtube.com") && u.pathname === "/watch" && u.searchParams.get("v")) {
-          return "https://www.youtube.com/embed/" + encodeURIComponent(u.searchParams.get("v"));
+        const host = u.hostname.replace(/^www\./, "");
+        let id = null;
+        if (host === "youtu.be" && u.pathname.length > 1) {
+          id = u.pathname.slice(1).split("/")[0];
+        } else if (host === "youtube.com" || host === "m.youtube.com") {
+          if (u.pathname === "/watch") id = u.searchParams.get("v");
+          else if (u.pathname.startsWith("/shorts/")) id = u.pathname.split("/")[2];
+          else if (u.pathname.startsWith("/embed/")) id = u.pathname.split("/")[2];
         }
-        if (u.hostname === "youtu.be" && u.pathname.length > 1) {
-          return "https://www.youtube.com/embed/" + encodeURIComponent(u.pathname.slice(1));
-        }
-      } catch {}
-      return url;
+        return id && /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function toEmbedUrl(url) {
+      const ytId = extractYouTubeId(url);
+      return ytId ? "https://www.youtube.com/embed/" + encodeURIComponent(ytId) : url;
     }
     function openInBuiltInBrowser(rawUrl) {
       const fullUrl = normalizeUrl(rawUrl);
@@ -1162,23 +1215,62 @@
  }
 
  function renderMarkdownInto(el, text) {
-   const clean = normalizeMarkdownTables(text);
-   if (typeof marked !== "undefined" && typeof DOMPurify !== "undefined") {
-     el.innerHTML = DOMPurify.sanitize(marked.parse(clean, { gfm: true, breaks: true }));
-     el.querySelectorAll("a").forEach((a) => {
-       a.target = "_blank";
-       a.rel = "noopener noreferrer";
-     });
-     el.querySelectorAll("table").forEach((tbl) => {
-       const wrap = document.createElement("div");
-       wrap.className = "md-table-wrap";
-       tbl.parentNode.insertBefore(wrap, tbl);
-       wrap.appendChild(tbl);
-     });
-   } else {
-     el.textContent = clean;
-   }
- }
+      const clean = normalizeMarkdownTables(text);
+      if (typeof marked !== "undefined" && typeof DOMPurify !== "undefined") {
+        el.innerHTML = DOMPurify.sanitize(marked.parse(clean, { gfm: true, breaks: true }));
+        const ytSeen = new Set();
+        el.querySelectorAll("a").forEach((a) => {
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          const ytId = extractYouTubeId(a.href);
+          if (ytId && ytSeen.size < 2) ytSeen.add(ytId);
+        });
+        el.querySelectorAll("table").forEach((tbl) => {
+          const wrap = document.createElement("div");
+          wrap.className = "md-table-wrap";
+          tbl.parentNode.insertBefore(wrap, tbl);
+          wrap.appendChild(tbl);
+        });
+        ytSeen.forEach((ytId) => {
+          const watchUrl = `https://www.youtube.com/watch?v=${ytId}`;
+          const card = document.createElement("div");
+          card.className = "yt-card";
+          const bar = document.createElement("div");
+          bar.className = "yt-card-bar";
+          bar.innerHTML = `<span>YouTube Player</span>`;
+          const actions = document.createElement("div");
+          actions.className = "yt-card-actions";
+          const dockBtn = document.createElement("button");
+          dockBtn.type = "button";
+          dockBtn.className = "yt-dock-btn";
+          dockBtn.textContent = "Dock in Web Panel";
+          dockBtn.addEventListener("click", () => openInBuiltInBrowser(watchUrl));
+          const extLink = document.createElement("a");
+          extLink.href = watchUrl;
+          extLink.target = "_blank";
+          extLink.rel = "noopener noreferrer";
+          extLink.textContent = "Open";
+          actions.appendChild(dockBtn);
+          actions.appendChild(extLink);
+          bar.appendChild(actions);
+
+          const wrap = document.createElement("div");
+          wrap.className = "yt-frame-wrap";
+          const iframe = document.createElement("iframe");
+          iframe.src = `https://www.youtube.com/embed/${encodeURIComponent(ytId)}`;
+          iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
+          iframe.allowFullscreen = true;
+          iframe.loading = "lazy";
+          wrap.appendChild(iframe);
+
+          card.appendChild(bar);
+          card.appendChild(wrap);
+          el.appendChild(card);
+        });
+      } else {
+        el.textContent = clean;
+      }
+    }
     function appendMessageDOM(type, text, images = []) {
       welcomeScreen.style.display = "none";
       if (type === "tool") {
@@ -1645,6 +1737,8 @@
         "3. Tasks (`add_task`): When the user states something concrete they need to do, proactively add it with `add_task`.\n" +
         "4. Reply naturally to the user's message—the UI already displays an auto-save confirmation badge.\n" +
         "5. For health topics, encourage healthy habits and remind the user you are not a doctor for medical issues. Never output raw base64 image data." +
+        "6. Live Web & Movie Showtime Research (`browser_search`): Use live web search for current events, YouTube lookups, and cinema showtimes (e.g., GSC, TGV, or whichever cinema the user asks for). Present showtimes in a clean Markdown table (Cinema | Time | Format/Hall | Booking Link). If asked about exact individual seats still open, explain clearly that live showtimes and direct booking links are shown, while real-time interactive seat maps require tapping the booking link.\n" +
+        "7. YouTube Videos: When the user asks to find, watch, or summarize a YouTube video, use live web search to get the real `https://www.youtube.com/watch?v=...` URL and include it in your reply—the UI automatically renders an inline playable YouTube player. Only call `open_in_browser` if they ask to open it in the Web Panel." +
         memBlock +
         healthBlock
       );
@@ -1703,16 +1797,19 @@
     }
 
     async function callGroq(apiKey, messages, useVision = false) {
+      const requestTools = useVision
+        ? TOOLS_SCHEMA
+        : [...TOOLS_SCHEMA, { type: "browser_search" }];
       const resp = await fetch(GROQ_CHAT_URL, {
         method: "POST",
         headers: { "Authorization": "Bearer " + apiKey, "Content-Type": "application/json" },
         body: JSON.stringify({
           model: useVision ? VISION_MODEL_ID : MODEL_ID,
           messages,
-          tools: TOOLS_SCHEMA,
+          tools: requestTools,
           tool_choice: "auto",
           temperature: 0.4,
-          max_tokens: 1500
+          max_tokens: useVision ? 1500 : 2500
         })
       });
       if (!resp.ok) throw new Error(`API Error ${resp.status}: ${await resp.text()}`);
@@ -1751,6 +1848,9 @@
             scheduleCloudPush();
             appendMessageDOM("spark", reply);
             return;
+          }
+          if (Array.isArray(msg.executed_tools) && msg.executed_tools.length > 0) {
+            appendMessageDOM("tool", "Searched the live web ✓");
           }
           workingMessages.push({ role: "assistant", content: msg.content || "", tool_calls: toolCalls });
           for (const tc of toolCalls) {
