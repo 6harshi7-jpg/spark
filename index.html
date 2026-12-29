@@ -1021,4 +1021,833 @@
                         <option value="Report / Checkup">Report / Checkup</option>
                       </select>
                     </div>
-                    <div class="
+                    <div class="field"><label for="healthSleep">Sleep (hrs)</label><input id="healthSleep" type="number" step="0.5" min="0" max="24" placeholder="7.5" /></div>
+                    <div class="field"><label for="healthWater">Water (glasses)</label><input id="healthWater" type="number" min="0" max="30" placeholder="6" /></div>
+                    <div class="field"><label for="healthMood">Mood (1-5)</label><input id="healthMood" type="number" min="1" max="5" placeholder="4" /></div>
+                  </div>
+                  <div class="field">
+                    <label for="healthNotes">Notes / Report Summary</label>
+                    <textarea id="healthNotes" placeholder="e.g., 30 min jog, felt energetic..."></textarea>
+                  </div>
+                  <div><button class="primary-btn" type="submit">Save Health Entry</button></div>
+                </form>
+                <div class="list-stack" id="healthListEl"></div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Split View Browser -->
+        <section class="browser-pane" id="browserPane">
+          <div class="browser-bar">
+            <input id="browserUrlInput" type="text" placeholder="Enter URL (e.g., en.wikipedia.org or YouTube link)" />
+            <button class="secondary-btn" id="browserGoBtn" type="button">Go</button>
+            <button class="icon-del" id="closeBrowserBtn" type="button" title="Close Split View">X</button>
+          </div>
+          <div class="browser-note">
+            <span>Some sites block embeds for security.</span>
+            <a id="browserExternalBtn" href="https://en.wikipedia.org" target="_blank" rel="noopener noreferrer">Open in New Tab</a>
+          </div>
+          <iframe
+            id="browserFrame"
+            src="https://en.wikipedia.org"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation"
+            referrerpolicy="no-referrer"
+          ></iframe>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Background Completion Toast -->
+  <div class="bg-toast" id="bgToast"></div>
+
+  <!-- Settings, Cloud Sync & Memory Modal -->
+  <div class="modal-backdrop" id="settingsModal">
+    <div class="modal">
+      <h3>Settings & Cloud Sync</h3>
+
+      <div class="field">
+        <label for="apiKeyInput">Groq API Key (stays private on this device only)</label>
+        <input id="apiKeyInput" type="password" placeholder="gsk_..." />
+      </div>
+      <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">
+        <input id="autoSendVoice" type="checkbox" />
+        Auto-send message right after voice dictation stops
+      </label>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="primary-btn" id="saveKeyBtn" type="button">Save Key</button>
+        <button class="secondary-btn" id="notifPermBtn" type="button">Enable Alerts</button>
+        <button class="secondary-btn" id="closeSettingsBtn" type="button">Close</button>
+      </div>
+
+      <!-- Cloud Sync Block -->
+      <div style="border-top:1px solid var(--glass-border); padding-top:12px; display:flex; flex-direction:column; gap:10px;">
+        <strong style="font-size:13px;">Cloud Sync (PC & Phone)</strong>
+        <div id="authSignedOutBox" style="display:flex; flex-direction:column; gap:8px;">
+          <input id="authEmail" type="email" placeholder="Your email address" />
+          <input id="authPassword" type="password" placeholder="Password (min 6 characters)" />
+          <div style="display:flex; gap:8px;">
+            <button class="primary-btn" id="signInBtn" type="button">Sign In</button>
+            <button class="secondary-btn" id="signUpBtn" type="button">Create Account</button>
+          </div>
+        </div>
+        <div id="authSignedInBox" style="display:none; flex-direction:column; gap:8px;">
+          <div class="status-note" id="authUserLabel"></div>
+          <div style="display:flex; gap:8px;">
+            <button class="primary-btn" id="syncNowBtn" type="button">Sync Now</button>
+            <button class="secondary-btn" id="signOutBtn" type="button">Sign Out</button>
+          </div>
+        </div>
+        <div class="status-note" id="authStatusMsg"></div>
+      </div>
+
+      <!-- Personal Memory -->
+      <div style="border-top:1px solid var(--glass-border); padding-top:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <strong style="font-size:13px;">What Spark Remembers About You</strong>
+          <button class="icon-del" id="clearMemoryBtn" type="button">Clear all</button>
+        </div>
+        <div class="list-stack" id="memoryListEl"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // === SUPABASE CONFIG ===
+    const SUPABASE_URL = "https://dworhnrenldwrfpfpolk.supabase.co";
+    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_m2O1p9PKQTemI8cEw1va7Q_iSfWe2Vp";
+
+    const GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions";
+    const GROQ_STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
+    const MODEL_ID = "openai/gpt-oss-120b";
+    const VISION_MODEL_ID = "qwen/qwen3.8-27b";
+    const STT_MODEL_ID = "whisper-large-v3-turbo";
+    const MAX_IMAGES = 3;
+
+    const STORAGE_KEYS = {
+      apiKey: "spark_groq_api_key",
+      tasks: "spark_tasks_v1",
+      notes: "spark_notes_v1",
+      chats: "spark_chats_v2",
+      activeChat: "spark_active_chat_v2",
+      health: "spark_health_v1",
+      memory: "spark_memory_v1",
+      autoSend: "spark_auto_send_voice_v1"
+    };
+
+    function loadJSON(key, fallback) {
+      try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }
+      catch { return fallback; }
+    }
+    function saveJSON(key, val) {
+      try {
+        localStorage.setItem(key, JSON.stringify(val));
+      } catch (err) {
+        if (key === STORAGE_KEYS.chats && Array.isArray(val)) {
+          for (let i = val.length - 1; i >= 0; i--) {
+            for (const m of (val[i].messages || [])) {
+              if (m.images) delete m.images;
+            }
+            try { localStorage.setItem(key, JSON.stringify(val)); return; } catch {}
+          }
+        }
+        console.warn("Storage save failed:", err);
+      }
+    }
+    function getApiKey() { return (localStorage.getItem(STORAGE_KEYS.apiKey) || "").trim(); }
+    function todayISO() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    }
+
+    // --- DOM Refs ---
+    const sidebar = document.getElementById("sidebar");
+    const menuToggleBtn = document.getElementById("menuToggleBtn");
+    const topbarLogoBtn = document.getElementById("topbarLogoBtn");
+    const sidebarLogoBtn = document.getElementById("sidebarLogoBtn");
+    const newChatBtn = document.getElementById("newChatBtn");
+    const chatListEl = document.getElementById("chatListEl");
+    const navBtns = document.querySelectorAll(".nav-btn[data-view]");
+    const jobsBadge = document.getElementById("jobsBadge");
+    const tasksBadge = document.getElementById("tasksBadge");
+    const notesBadge = document.getElementById("notesBadge");
+    const healthBadge = document.getElementById("healthBadge");
+    const syncPill = document.getElementById("syncPill");
+    const topbarJobsPill = document.getElementById("topbarJobsPill");
+    const topbarJobsLabel = document.getElementById("topbarJobsLabel");
+    const bgToast = document.getElementById("bgToast");
+
+    const chatScroll = document.getElementById("chatScroll");
+    const welcomeScreen = document.getElementById("welcomeScreen");
+    const chatLog = document.getElementById("chatLog");
+    const chatForm = document.getElementById("chatForm");
+    const userInput = document.getElementById("userInput");
+    const micBtn = document.getElementById("micBtn");
+    const sendBtn = document.getElementById("sendBtn");
+    const imageInput = document.getElementById("imageInput");
+    const attachBtn = document.getElementById("attachBtn");
+    const pendingImagesEl = document.getElementById("pendingImagesEl");
+    let pendingImages = [];
+
+    const bgJobForm = document.getElementById("bgJobForm");
+    const bgJobInput = document.getElementById("bgJobInput");
+    const bgJobSubmitBtn = document.getElementById("bgJobSubmitBtn");
+    const bgJobStatusMsg = document.getElementById("bgJobStatusMsg");
+    const jobsListEl = document.getElementById("jobsListEl");
+    const jobsNotifBtn = document.getElementById("jobsNotifBtn");
+    const refreshJobsBtn = document.getElementById("refreshJobsBtn");
+
+    const taskForm = document.getElementById("taskForm");
+    const newTaskInput = document.getElementById("newTaskInput");
+    const taskListEl = document.getElementById("taskListEl");
+    const noteForm = document.getElementById("noteForm");
+    const noteTitleInput = document.getElementById("noteTitleInput");
+    const noteBodyInput = document.getElementById("noteBodyInput");
+    const noteListEl = document.getElementById("noteListEl");
+
+    const healthForm = document.getElementById("healthForm");
+    const healthDate = document.getElementById("healthDate");
+    const healthCategory = document.getElementById("healthCategory");
+    const healthSleep = document.getElementById("healthSleep");
+    const healthWater = document.getElementById("healthWater");
+    const healthMood = document.getElementById("healthMood");
+    const healthNotes = document.getElementById("healthNotes");
+    const healthStatsEl = document.getElementById("healthStatsEl");
+    const healthListEl = document.getElementById("healthListEl");
+
+    const browserPane = document.getElementById("browserPane");
+    const toggleBrowserBtn = document.getElementById("toggleBrowserBtn");
+    const closeBrowserBtn = document.getElementById("closeBrowserBtn");
+    const browserUrlInput = document.getElementById("browserUrlInput");
+    const browserGoBtn = document.getElementById("browserGoBtn");
+    const browserExternalBtn = document.getElementById("browserExternalBtn");
+    const browserFrame = document.getElementById("browserFrame");
+
+    const settingsBtn = document.getElementById("settingsBtn");
+    const settingsModal = document.getElementById("settingsModal");
+    const closeSettingsBtn = document.getElementById("closeSettingsBtn");
+    const apiKeyInput = document.getElementById("apiKeyInput");
+    const autoSendVoice = document.getElementById("autoSendVoice");
+    const saveKeyBtn = document.getElementById("saveKeyBtn");
+    const notifPermBtn = document.getElementById("notifPermBtn");
+    const memoryListEl = document.getElementById("memoryListEl");
+    const clearMemoryBtn = document.getElementById("clearMemoryBtn");
+
+    const authSignedOutBox = document.getElementById("authSignedOutBox");
+    const authSignedInBox = document.getElementById("authSignedInBox");
+    const authEmail = document.getElementById("authEmail");
+    const authPassword = document.getElementById("authPassword");
+    const signInBtn = document.getElementById("signInBtn");
+    const signUpBtn = document.getElementById("signUpBtn");
+    const signOutBtn = document.getElementById("signOutBtn");
+    const syncNowBtn = document.getElementById("syncNowBtn");
+    const authUserLabel = document.getElementById("authUserLabel");
+    const authStatusMsg = document.getElementById("authStatusMsg");
+
+    // --- Notifications & Toast Helpers ---
+    let toastTimer = null;
+    function updateNotificationButtons() {
+      const supported = "Notification" in window;
+      const label = !supported
+        ? "Alerts Unavailable"
+        : Notification.permission === "granted"
+          ? "Alerts On ✓"
+          : Notification.permission === "denied"
+            ? "Alerts Blocked"
+            : "Enable Alerts";
+      [notifPermBtn, jobsNotifBtn].forEach((btn) => {
+        if (!btn) return;
+        btn.textContent = label;
+        btn.disabled = !supported || Notification.permission === "granted";
+      });
+    }
+
+    async function requestAlertsPermission() {
+      if (!("Notification" in window)) {
+        bgJobStatusMsg.textContent = "This browser does not support system notifications—in-app toasts still work.";
+        return;
+      }
+      const res = await Notification.requestPermission();
+      updateNotificationButtons();
+      if (res === "granted") {
+        showToast("Background alerts enabled", "Spark will ping you as soon as a cloud job finishes.", false);
+      } else {
+        bgJobStatusMsg.textContent = "Browser notifications were blocked. In-app alerts will still appear here.";
+      }
+    }
+
+    function showToast(title, body, showJobsBtn = true) {
+      clearTimeout(toastTimer);
+      bgToast.innerHTML = "";
+      const head = document.createElement("div");
+      head.style.cssText = "display:flex; justify-content:space-between; align-items:center; gap:8px;";
+      const strong = document.createElement("strong");
+      strong.style.cssText = "font-size:13px; color:var(--success);";
+      strong.textContent = title;
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "icon-del";
+      close.textContent = "x";
+      close.addEventListener("click", () => bgToast.classList.remove("show"));
+      head.appendChild(strong);
+      head.appendChild(close);
+
+      const desc = document.createElement("div");
+      desc.style.cssText = "font-size:13px; color:var(--text-main); line-height:1.4;";
+      desc.textContent = body;
+
+      bgToast.appendChild(head);
+      bgToast.appendChild(desc);
+
+      if (showJobsBtn) {
+        const btnRow = document.createElement("div");
+        const viewBtn = document.createElement("button");
+        viewBtn.type = "button";
+        viewBtn.className = "primary-btn";
+        viewBtn.style.cssText = "padding:6px 14px; font-size:12px;";
+        viewBtn.textContent = "View Report";
+        viewBtn.addEventListener("click", () => {
+          bgToast.classList.remove("show");
+          switchView("jobs");
+        });
+        btnRow.appendChild(viewBtn);
+        bgToast.appendChild(btnRow);
+      }
+
+      bgToast.classList.add("show");
+      toastTimer = setTimeout(() => bgToast.classList.remove("show"), 9000);
+    }
+
+    // --- Image Helpers ---
+    function compressImageFile(file, maxSide = 1024, quality = 0.75) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Could not read image file."));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error("Unsupported image format."));
+          img.onload = () => {
+            let { width, height } = img;
+            if (width > maxSide || height > maxSide) {
+              const scale = maxSide / Math.max(width, height);
+              width = Math.round(width * scale);
+              height = Math.round(height * scale);
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL("image/jpeg", quality));
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function renderPendingImages() {
+      pendingImagesEl.innerHTML = "";
+      pendingImages.forEach((dataUrl, idx) => {
+        const wrap = document.createElement("div");
+        wrap.className = "pending-thumb";
+        const img = document.createElement("img");
+        img.src = dataUrl;
+        img.alt = `Attachment ${idx + 1}`;
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "pending-remove";
+        rm.textContent = "×";
+        rm.title = "Remove image";
+        rm.addEventListener("click", () => {
+          pendingImages.splice(idx, 1);
+          renderPendingImages();
+        });
+        wrap.appendChild(img);
+        wrap.appendChild(rm);
+        pendingImagesEl.appendChild(wrap);
+      });
+    }
+
+    async function addImageFiles(fileList) {
+      const files = Array.from(fileList || []).filter((f) => f.type && f.type.startsWith("image/"));
+      if (!files.length) return;
+      for (const file of files) {
+        if (pendingImages.length >= MAX_IMAGES) {
+          appendMessageDOM("system", `You can attach up to ${MAX_IMAGES} images per message.`);
+          break;
+        }
+        try {
+          pendingImages.push(await compressImageFile(file));
+        } catch (err) {
+          appendMessageDOM("system", err.message);
+        }
+      }
+      renderPendingImages();
+    }
+
+    // --- Supabase Cloud Sync & Background Jobs ---
+    const isSupabaseConfigured =
+      SUPABASE_URL.startsWith("https://") &&
+      SUPABASE_PUBLISHABLE_KEY.length > 20 &&
+      !SUPABASE_PUBLISHABLE_KEY.includes("PASTE_YOUR") &&
+      typeof window.supabase !== "undefined";
+
+    const sb = isSupabaseConfigured
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
+      : null;
+
+    let currentUser = null;
+    let syncTimeout = null;
+    let bgJobs = [];
+    let jobsChannel = null;
+    let jobsPollTimer = null;
+    const locallyAlertedJobIds = new Set();
+
+    function setSyncPill(state, text) {
+      syncPill.classList.remove("synced", "syncing");
+      if (state) syncPill.classList.add(state);
+      syncPill.textContent = text;
+    }
+
+    function updateAuthUI() {
+      if (!sb) {
+        authSignedOutBox.style.display = "none";
+        authSignedInBox.style.display = "none";
+        authStatusMsg.textContent = "Paste your Supabase URL and Publishable key into index.html to turn on Cloud Sync.";
+        setSyncPill("", "Cloud: Local");
+        return;
+      }
+      if (currentUser) {
+        authSignedOutBox.style.display = "none";
+        authSignedInBox.style.display = "flex";
+        authUserLabel.textContent = `Signed in as ${currentUser.email}`;
+        setSyncPill("synced", "Cloud: Synced");
+      } else {
+        authSignedOutBox.style.display = "flex";
+        authSignedInBox.style.display = "none";
+        setSyncPill("", "Cloud: Sign in");
+      }
+    }
+
+    async function pushToCloud() {
+      if (!sb || !currentUser) return;
+      setSyncPill("syncing", "Cloud: Saving...");
+      const { error } = await sb.from("spark_user_data").upsert({
+        user_id: currentUser.id,
+        tasks: loadJSON(STORAGE_KEYS.tasks, []),
+        notes: loadJSON(STORAGE_KEYS.notes, {}),
+        health: loadJSON(STORAGE_KEYS.health, []),
+        memory: loadJSON(STORAGE_KEYS.memory, []),
+        chats: chats.slice(0, 20),
+        updated_at: new Date().toISOString()
+      }, { onConflict: "user_id" });
+
+      if (error) {
+        setSyncPill("", "Cloud: Sync error");
+        authStatusMsg.textContent = `Sync error: ${error.message}`;
+      } else {
+        setSyncPill("synced", "Cloud: Synced");
+        authStatusMsg.textContent = `Last synced at ${new Date().toLocaleTimeString()}`;
+      }
+    }
+
+    function scheduleCloudPush() {
+      if (!sb || !currentUser) return;
+      clearTimeout(syncTimeout);
+      syncTimeout = setTimeout(pushToCloud, 600);
+    }
+
+    async function pullFromCloud() {
+      if (!sb || !currentUser) return;
+      setSyncPill("syncing", "Cloud: Loading...");
+      const { data, error } = await sb
+        .from("spark_user_data")
+        .select("*")
+        .eq("user_id", currentUser.id)
+        .maybeSingle();
+
+      if (error) {
+        setSyncPill("", "Cloud: Sync error");
+        authStatusMsg.textContent = `Load error: ${error.message}`;
+        return;
+      }
+
+      if (!data) {
+        await pushToCloud();
+        return;
+      }
+
+      saveJSON(STORAGE_KEYS.tasks, Array.isArray(data.tasks) ? data.tasks : []);
+      saveJSON(STORAGE_KEYS.notes, data.notes && typeof data.notes === "object" ? data.notes : {});
+      saveJSON(STORAGE_KEYS.health, Array.isArray(data.health) ? data.health : []);
+      saveJSON(STORAGE_KEYS.memory, Array.isArray(data.memory) ? data.memory : []);
+      chats = Array.isArray(data.chats) ? data.chats : [];
+      saveJSON(STORAGE_KEYS.chats, chats);
+      if (activeChatId && !chats.some((c) => c.id === activeChatId)) {
+        activeChatId = null;
+      }
+
+      renderAll();
+      setSyncPill("synced", "Cloud: Synced");
+      authStatusMsg.textContent = `Loaded cloud backup at ${new Date().toLocaleTimeString()}`;
+    }
+
+    async function notifyCompletedJob(job) {
+      if (!job || job.notified || locallyAlertedJobIds.has(job.id)) return;
+      locallyAlertedJobIds.add(job.id);
+      job.notified = true;
+      if (sb && currentUser) {
+        sb.from("spark_jobs").update({ notified: true }).eq("id", job.id).then(() => {});
+      }
+
+      const shortPrompt = String(job.prompt || "Background task").slice(0, 85);
+      showToast("Background job finished ✓", shortPrompt, true);
+
+      if ("Notification" in window && Notification.permission === "granted") {
+        try {
+          const n = new Notification("Spark finished your background task", {
+            body: shortPrompt,
+            icon: "./icon-192.png"
+          });
+          n.onclick = () => {
+            window.focus();
+            switchView("jobs");
+            n.close();
+          };
+        } catch {}
+      }
+    }
+
+    function stopJobPolling() {
+      if (jobsPollTimer) { clearInterval(jobsPollTimer); jobsPollTimer = null; }
+    }
+
+    function ensureJobPolling() {
+      const hasRunning = bgJobs.some((j) => j.status === "running" || j.status === "queued");
+      if (hasRunning && !jobsPollTimer) {
+        jobsPollTimer = setInterval(() => loadBackgroundJobs(), 7000);
+      } else if (!hasRunning) {
+        stopJobPolling();
+      }
+    }
+
+    async function loadBackgroundJobs() {
+      if (!sb || !currentUser) {
+        bgJobs = [];
+        renderJobs();
+        stopJobPolling();
+        return;
+      }
+      const { data, error } = await sb
+        .from("spark_jobs")
+        .select("*")
+        .eq("user_id", currentUser.id)
+        .order("created_at", { ascending: false })
+        .limit(25);
+
+      if (error) {
+        bgJobStatusMsg.textContent = `Could not load jobs: ${error.message}`;
+        return;
+      }
+
+      bgJobs = Array.isArray(data) ? data : [];
+      bgJobs.forEach((j) => {
+        if (j.status === "done" && !j.notified) notifyCompletedJob(j);
+      });
+      renderJobs();
+      ensureJobPolling();
+    }
+
+    function unsubscribeFromJobs() {
+      if (jobsChannel && sb) {
+        sb.removeChannel(jobsChannel);
+        jobsChannel = null;
+      }
+      stopJobPolling();
+    }
+
+    function subscribeToJobs() {
+      unsubscribeFromJobs();
+      if (!sb || !currentUser) return;
+      jobsChannel = sb
+        .channel("spark-jobs-live")
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "spark_jobs", filter: `user_id=eq.${currentUser.id}` },
+          (payload) => {
+            if (payload.eventType === "DELETE" && payload.old?.id) {
+              bgJobs = bgJobs.filter((j) => j.id !== payload.old.id);
+            } else if (payload.new?.id) {
+              const idx = bgJobs.findIndex((j) => j.id === payload.new.id);
+              if (idx >= 0) bgJobs[idx] = payload.new;
+              else bgJobs.unshift(payload.new);
+              if (payload.new.status === "done" && !payload.new.notified) {
+                notifyCompletedJob(payload.new);
+              }
+            }
+            renderJobs();
+            ensureJobPolling();
+          }
+        )
+        .subscribe();
+    }
+
+    async function startBackgroundJob(promptText) {
+      if (!sb || !currentUser) {
+        throw new Error("Sign in to Cloud Sync (gear icon, top-right) first to run background jobs.");
+      }
+      const apiKey = getApiKey();
+      if (!apiKey) {
+        throw new Error("Save your Groq API key in Settings (gear icon, top-right) first.");
+      }
+      const cleanPrompt = String(promptText || "").trim();
+      if (!cleanPrompt) throw new Error("Background task prompt cannot be empty.");
+
+      const { data: sessionData } = await sb.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+
+      const { data, error } = await sb.functions.invoke("spark-bg-task", {
+        body: {
+          prompt: cleanPrompt,
+          localDate: todayISO(),
+          groqApiKey: apiKey
+        },
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined
+      });
+
+      if (error) {
+        let detail = error.message || "Edge Function call failed";
+        try {
+          if (error.context && typeof error.context.json === "function") {
+            const errBody = await error.context.json();
+            if (errBody?.error) detail = errBody.error;
+          }
+        } catch {}
+        throw new Error(detail);
+      }
+
+      await loadBackgroundJobs();
+      return data;
+    }
+
+    function openJobInChat(job) {
+      const chat = {
+        id: "chat_" + Date.now(),
+        title: String(job.prompt || "Background report").slice(0, 36),
+        messages: [
+          { role: "user", content: job.prompt },
+          { role: "assistant", content: job.result || job.error || "No result." }
+        ]
+      };
+      chats.unshift(chat);
+      activeChatId = chat.id;
+      saveJSON(STORAGE_KEYS.chats, chats);
+      localStorage.setItem(STORAGE_KEYS.activeChat, activeChatId);
+      scheduleCloudPush();
+      switchView("chat");
+      renderChatList();
+      renderChatLog();
+    }
+
+    // --- Multi-Chat State (Always launches into a fresh chat) ---
+    let chats = loadJSON(STORAGE_KEYS.chats, []);
+    let activeChatId = null;
+
+    function getActiveChat(createIfMissing = false) {
+      let chat = chats.find((c) => c.id === activeChatId);
+      if (!chat && createIfMissing) {
+        chat = { id: "chat_" + Date.now(), title: "New chat", messages: [] };
+        chats.unshift(chat);
+        activeChatId = chat.id;
+        saveJSON(STORAGE_KEYS.chats, chats);
+        localStorage.setItem(STORAGE_KEYS.activeChat, activeChatId);
+      }
+      return chat;
+    }
+
+    function switchView(viewName) {
+      document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+      const target = document.getElementById("view-" + viewName);
+      if (target) target.classList.add("active");
+      navBtns.forEach((b) => b.classList.toggle("active", b.dataset.view === viewName));
+      sidebar.classList.add("collapsed");
+      if (viewName === "jobs") loadBackgroundJobs();
+    }
+
+    // --- Split View Browser & YouTube ---
+    function normalizeUrl(raw) {
+      let clean = String(raw || "").trim();
+      if (!clean) return "https://en.wikipedia.org";
+      if (!/^https?:\/\//i.test(clean)) clean = "https://" + clean;
+      try {
+        const u = new URL(clean);
+        if (u.protocol !== "http:" && u.protocol !== "https:") return "https://en.wikipedia.org";
+        return u.href;
+      } catch {
+        return "https://en.wikipedia.org/wiki/Special:Search?search=" + encodeURIComponent(raw);
+      }
+    }
+
+    function extractYouTubeId(url) {
+      try {
+        const u = new URL(url);
+        const host = u.hostname.replace(/^www\./, "");
+        let id = null;
+        if (host === "youtu.be" && u.pathname.length > 1) {
+          id = u.pathname.slice(1).split("/")[0];
+        } else if (host === "youtube.com" || host === "m.youtube.com") {
+          if (u.pathname === "/watch") id = u.searchParams.get("v");
+          else if (u.pathname.startsWith("/shorts/")) id = u.pathname.split("/")[2];
+          else if (u.pathname.startsWith("/embed/")) id = u.pathname.split("/")[2];
+        }
+        return id && /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function toEmbedUrl(url) {
+      const ytId = extractYouTubeId(url);
+      return ytId ? "https://www.youtube.com/embed/" + encodeURIComponent(ytId) : url;
+    }
+
+    function openInBuiltInBrowser(rawUrl) {
+      const fullUrl = normalizeUrl(rawUrl);
+      browserUrlInput.value = fullUrl;
+      browserExternalBtn.href = fullUrl;
+      browserFrame.src = toEmbedUrl(fullUrl);
+      browserPane.classList.add("open");
+      toggleBrowserBtn.classList.add("active");
+      return fullUrl;
+    }
+
+    // --- Markdown + Table + YouTube Renderer ---
+    function normalizeMarkdownTables(raw) {
+      const lines = String(raw || "").replace(/\r\n?/g, "\n").split("\n");
+      const out = [];
+      let inFence = false;
+      let inTable = false;
+      const isSepRow = (line) => /^\s*\|?\s*:?[-–—]{1,}:?\s*(\|\s*:?[-–—]{1,}:?\s*)+\|?\s*$/.test(line);
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (/^\s*```/.test(line)) {
+          inFence = !inFence;
+          inTable = false;
+          out.push(line);
+          continue;
+        }
+        if (!inFence && i + 1 < lines.length && line.includes("|") && isSepRow(lines[i + 1])) {
+          if (out.length > 0 && out[out.length - 1].trim() !== "") out.push("");
+          out.push(line.trim());
+          inTable = true;
+          continue;
+        }
+        if (inTable) {
+          if (line.trim() === "" || !line.includes("|")) {
+            inTable = false;
+            out.push(line);
+          } else {
+            out.push(isSepRow(line) ? line.trim().replace(/[–—]/g, "---") : line.trim());
+          }
+          continue;
+        }
+        out.push(line);
+      }
+      return out.join("\n");
+    }
+
+    function renderMarkdownInto(el, text) {
+      const clean = normalizeMarkdownTables(text);
+      if (typeof marked !== "undefined" && typeof DOMPurify !== "undefined") {
+        el.innerHTML = DOMPurify.sanitize(marked.parse(clean, { gfm: true, breaks: true }));
+        const ytSeen = new Set();
+        el.querySelectorAll("a").forEach((a) => {
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          const ytId = extractYouTubeId(a.href);
+          if (ytId && ytSeen.size < 2) ytSeen.add(ytId);
+        });
+        el.querySelectorAll("table").forEach((tbl) => {
+          const wrap = document.createElement("div");
+          wrap.className = "md-table-wrap";
+          tbl.parentNode.insertBefore(wrap, tbl);
+          wrap.appendChild(tbl);
+        });
+        ytSeen.forEach((ytId) => {
+          const watchUrl = `[https://www.youtube.com/watch?v=$](https://www.youtube.com/watch?v=$){ytId}`;
+          const card = document.createElement("div");
+          card.className = "yt-card";
+          const bar = document.createElement("div");
+          bar.className = "yt-card-bar";
+          bar.innerHTML = `<span>YouTube Player</span>`;
+          const actions = document.createElement("div");
+          actions.className = "yt-card-actions";
+          const dockBtn = document.createElement("button");
+          dockBtn.type = "button";
+          dockBtn.className = "yt-dock-btn";
+          dockBtn.textContent = "Dock in Split View";
+          dockBtn.addEventListener("click", () => openInBuiltInBrowser(watchUrl));
+          const extLink = document.createElement("a");
+          extLink.href = watchUrl;
+          extLink.target = "_blank";
+          extLink.rel = "noopener noreferrer";
+          extLink.textContent = "Open";
+          actions.appendChild(dockBtn);
+          actions.appendChild(extLink);
+          bar.appendChild(actions);
+
+          const wrap = document.createElement("div");
+          wrap.className = "yt-frame-wrap";
+          const iframe = document.createElement("iframe");
+          iframe.src = `[https://www.youtube.com/embed/$](https://www.youtube.com/embed/$){encodeURIComponent(ytId)}`;
+          iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
+          iframe.allowFullscreen = true;
+          iframe.loading = "lazy";
+          wrap.appendChild(iframe);
+
+          card.appendChild(bar);
+          card.appendChild(wrap);
+          el.appendChild(card);
+        });
+      } else {
+        el.textContent = clean;
+      }
+    }
+
+    // --- Renderers ---
+    function updateBadges() {
+      const tasks = loadJSON(STORAGE_KEYS.tasks, []);
+      tasksBadge.textContent = tasks.filter((t) => !t.done).length;
+      notesBadge.textContent = Object.keys(loadJSON(STORAGE_KEYS.notes, {})).length;
+      healthBadge.textContent = loadJSON(STORAGE_KEYS.health, []).length;
+
+      const runningCount = bgJobs.filter((j) => j.status === "running" || j.status === "queued").length;
+      jobsBadge.textContent = runningCount > 0 ? `${runningCount} live` : String(bgJobs.length);
+      jobsBadge.classList.toggle("running", runningCount > 0);
+      topbarJobsPill.classList.toggle("show", runningCount > 0);
+      if (runningCount > 0) {
+        topbarJobsLabel.textContent = runningCount === 1 ? "1 running" : `${runningCount} running`;
+      }
+    }
+
+    function renderJobs() {
+      jobsListEl.innerHTML = "";
+      updateBadges();
+      if (!sb || !currentUser) {
+        const empty = document.createElement("div");
+        empty.className = "meta-line";
+        empty.textContent = "Sign in to Cloud Sync (gear icon, top-right) to run and view background jobs.";
+        jobsListEl.appendChild(empty);
+        return;
+      }
+      if (!bgJobs.length) {
+        const empty = document.createElement("div");
+        empty.className = "meta-line";
+        empty.textContent = "No background jobs yet. Start one above or ask Spark in chat to research something in the background.";
+        jobsListEl.appendChild(empty);
+        return;
+      }
+      bgJobs.forEach((job) => {
+        const card = document
