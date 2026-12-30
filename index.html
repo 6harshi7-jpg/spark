@@ -154,6 +154,36 @@
       color: var(--text-muted);
       padding: 6px 10px 2px;
     }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 14px 4px 6px;
+    }
+    .section-header .section-label {
+      margin: 0;
+    }
+    .new-chat-plus {
+      width: 24px;
+      height: 24px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text, #e8eaed);
+      font-size: 16px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.15s ease;
+    }
+    .new-chat-plus:hover {
+      background: rgba(255, 255, 255, 0.16);
+      transform: scale(1.06);
+    }
+
     .chat-history-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
     .chat-item {
       display: flex;
@@ -840,19 +870,19 @@
       <div class="brand-row">
         <button class="brand-btn" id="sidebarLogoBtn" type="button" title="Start a new chat">Spark</button>
       </div>
-      <button class="new-chat-btn" id="newChatBtn" type="button">+ New chat</button>
-
+      <div class="section-label">Agents</div>
       <div class="nav-section">
-        <button class="nav-btn active" data-view="chat" type="button"><span>Chat</span></button>
-        <button class="nav-btn" data-view="jobs" type="button" style="display:none;"><span>Background Jobs</span>...</button>
-        <button class="nav-btn" data-view="tasks" type="button"><span>Tasks</span><span class="nav-badge" id="tasksBadge">0</span></button>
-        <button class="nav-btn" data-view="notes" type="button"><span>Notes</span><span class="nav-badge" id="notesBadge">0</span></button>
-        <button class="nav-btn" data-view="health" type="button"><span>Health Log</span><span class="nav-badge" id="healthBadge">0</span></button>
+        <button class="nav-btn active" data-view="chat" type="button"><span>General Agent</span></button>
+        <button class="nav-btn" data-view="jobs" type="button" style="display:none;"><span>Background Jobs</span><span class="badge" id="jobsBadge">0</span></button>
+        <button class="nav-btn" data-view="tasks" type="button"><span>Tasks Agent</span><span class="badge" id="tasksBadge">0</span></button>
+        <button class="nav-btn" data-view="notes" type="button"><span>Notes Agent</span><span class="badge" id="notesBadge">0</span></button>
+        <button class="nav-btn" data-view="health" type="button"><span>Health Agent</span><span class="badge" id="healthBadge">0</span></button>
       </div>
 
-      <div class="section-label">Recent chats</div>
-      <div class="chat-history-list" id="chatListEl"></div>
-    </aside>
+      <div class="section-header">
+        <div class="section-label">Recent chats</div>
+        <button class="new-chat-plus" id="newChatBtn" type="button" title="New chat">+</button>
+      </div>
 
     <div class="workspace" id="workspaceEl">
       <header class="topbar">
