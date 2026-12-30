@@ -1850,4 +1850,1106 @@
         return;
       }
       bgJobs.forEach((job) => {
-        const card = document
+        const card = document.createElement("div");
+        card.className = "job-card";
+
+        const head = document.createElement("div");
+        head.className = "job-head";
+        const promptEl = document.createElement("div");
+        promptEl.className = "job-prompt";
+        promptEl.textContent = job.prompt || "Background task";
+
+        const statusEl = document.createElement("span");
+        statusEl.className = "job-status " + (job.status || "queued");
+        if (job.status === "running" || job.status === "queued") {
+          statusEl.innerHTML = `<span class="pulse-dot"></span><span>${job.status}</span>`;
+        } else {
+          statusEl.textContent = job.status || "done";
+        }
+        head.appendChild(promptEl);
+        head.appendChild(statusEl);
+        card.appendChild(head);
+
+        const meta = document.createElement("div");
+        meta.className = "meta-line";
+        const created = job.created_at ? new Date(job.created_at).toLocaleString() : "";
+        const completed = job.completed_at ? ` • Finished ${new Date(job.completed_at).toLocaleTimeString()}` : "";
+        meta.textContent = `Started ${created}${completed}`;
+        card.appendChild(meta);
+
+        if (job.status === "done" && job.result) {
+          const resWrap = document.createElement("div");
+          resWrap.className = "job-result md-content";
+          renderMarkdownInto(resWrap, job.result);
+          card.appendChild(resWrap);
+        } else if (job.status === "error" && job.error) {
+          const errEl = document.createElement("div");
+          errEl.className = "sys-pill";
+          errEl.textContent = job.error;
+          card.appendChild(errEl);
+        }
+
+        const actions = document.createElement("div");
+        actions.className = "job-actions";
+        const leftActions = document.createElement("div");
+        leftActions.style.cssText = "display:flex; gap:8px; flex-wrap:wrap;";
+        if (job.status === "done" && job.result) {
+          const chatBtn = document.createElement("button");
+          chatBtn.type = "button";
+          chatBtn.className = "secondary-btn";
+          chatBtn.textContent = "Open in Chat";
+          chatBtn.addEventListener("click", () => openJobInChat(job));
+          leftActions.appendChild(chatBtn);
+        }
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "icon-del";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", async () => {
+          if (!sb || !currentUser) return;
+          await sb.from("spark_jobs").delete().eq("id", job.id);
+          bgJobs = bgJobs.filter((j) => j.id !== job.id);
+          renderJobs();
+        });
+        actions.appendChild(leftActions);
+        actions.appendChild(delBtn);
+        card.appendChild(actions);
+
+        jobsListEl.appendChild(card);
+      });
+    }
+
+    function renderChatList() {
+      chatListEl.innerHTML = "";
+      chats.forEach((c) => {
+        const row = document.createElement("div");
+        row.className = "chat-item" + (c.id === activeChatId ? " active" : "");
+        const title = document.createElement("span");
+        title.className = "chat-item-title";
+        title.textContent = c.title || "New chat";
+        title.addEventListener("click", () => {
+          activeChatId = c.id;
+          localStorage.setItem(STORAGE_KEYS.activeChat, activeChatId);
+          switchView("chat");
+          renderChatList();
+          renderChatLog();
+        });
+        const del = document.createElement("button");
+        del.className = "icon-del";
+        del.type = "button";
+        del.textContent = "x";
+        del.addEventListener("click", (e) => {
+          e.stopPropagation();
+          chats = chats.filter((x) => x.id !== c.id);
+          saveJSON(STORAGE_KEYS.chats, chats);
+          if (activeChatId === c.id) activeChatId = null;
+          renderChatList();
+          renderChatLog();
+          scheduleCloudPush();
+        });
+        row.appendChild(title);
+        row.appendChild(del);
+        chatListEl.appendChild(row);
+      });
+    }
+
+    function appendMessageDOM(type, text, images = []) {
+      welcomeScreen.style.display = "none";
+      if (type === "tool") {
+        const pill = document.createElement("div");
+        pill.className = "tool-pill";
+        pill.textContent = text;
+        chatLog.appendChild(pill);
+      } else if (type === "system") {
+        const pill = document.createElement("div");
+        pill.className = "sys-pill";
+        pill.textContent = text;
+        chatLog.appendChild(pill);
+      } else {
+        const row = document.createElement("div");
+        row.className = "msg-row " + (type === "spark" ? "spark" : "user");
+        if (type === "spark") {
+          const tag = document.createElement("div");
+          tag.className = "spark-tag";
+          tag.textContent = "Spark";
+          row.appendChild(tag);
+        }
+        const bubble = document.createElement("div");
+        bubble.className = "msg-bubble";
+        if (type === "spark") {
+          renderMarkdownInto(bubble, text);
+        } else {
+          if (Array.isArray(images) && images.length) {
+            const grid = document.createElement("div");
+            grid.className = "msg-images";
+            images.forEach((src) => {
+              const img = document.createElement("img");
+              img.className = "msg-img";
+              img.src = src;
+              img.alt = "Reference image";
+              img.title = "Click to zoom";
+              img.addEventListener("click", () => img.classList.toggle("expanded"));
+              grid.appendChild(img);
+            });
+            bubble.appendChild(grid);
+          }
+          if (text) {
+            const txt = document.createElement("div");
+            txt.textContent = text;
+            bubble.appendChild(txt);
+          }
+        }
+        row.appendChild(bubble);
+        chatLog.appendChild(row);
+      }
+      chatScroll.scrollTop = chatScroll.scrollHeight;
+    }
+
+    function renderChatLog() {
+      chatLog.innerHTML = "";
+      const chat = getActiveChat(false);
+      if (!chat || !chat.messages.length) {
+        welcomeScreen.style.display = "block";
+        if (!getApiKey()) {
+          const pill = document.createElement("div");
+          pill.className = "sys-pill";
+          pill.style.marginTop = "20px";
+          pill.textContent = "Tap the gear icon (top-right) to save your Groq API key and sign in.";
+          chatLog.appendChild(pill);
+        }
+        return;
+      }
+      welcomeScreen.style.display = "none";
+      chat.messages.forEach((m) => {
+        if (m.role === "user") appendMessageDOM("user", m.content, m.images || []);
+        if (m.role === "assistant") appendMessageDOM("spark", m.content);
+      });
+    }
+
+    function renderTasks() {
+      const tasks = loadJSON(STORAGE_KEYS.tasks, []);
+      taskListEl.innerHTML = "";
+      if (!tasks.length) {
+        const empty = document.createElement("div");
+        empty.className = "meta-line";
+        empty.textContent = "No tasks yet. Add one above or ask Spark in chat.";
+        taskListEl.appendChild(empty);
+      } else {
+        tasks.forEach((t, idx) => {
+          const row = document.createElement("div");
+          row.className = "list-row";
+          const label = document.createElement("label");
+          label.style.cssText = "display:flex; align-items:center; gap:10px; cursor:pointer; flex:1;";
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = !!t.done;
+          cb.addEventListener("change", () => {
+            const curr = loadJSON(STORAGE_KEYS.tasks, []);
+            if (curr[idx]) curr[idx].done = cb.checked;
+            saveJSON(STORAGE_KEYS.tasks, curr);
+            renderTasks();
+            scheduleCloudPush();
+          });
+          const span = document.createElement("span");
+          span.textContent = `${idx + 1}. ${t.title}`;
+          if (t.done) span.className = "done-text";
+          label.appendChild(cb);
+          label.appendChild(span);
+
+          const del = document.createElement("button");
+          del.className = "icon-del";
+          del.textContent = "Delete";
+          del.addEventListener("click", () => {
+            const curr = loadJSON(STORAGE_KEYS.tasks, []);
+            curr.splice(idx, 1);
+            saveJSON(STORAGE_KEYS.tasks, curr);
+            renderTasks();
+            scheduleCloudPush();
+          });
+          row.appendChild(label);
+          row.appendChild(del);
+          taskListEl.appendChild(row);
+        });
+      }
+      updateBadges();
+    }
+
+    function cleanNoteName(filename) {
+      const base = String(filename || "note.txt").split(/[\\/]/).pop().trim() || "note.txt";
+      return /\.(txt|md)$/i.test(base) ? base : base + ".txt";
+    }
+
+    function renderNotes() {
+      const notes = loadJSON(STORAGE_KEYS.notes, {});
+      const names = Object.keys(notes).sort();
+      noteListEl.innerHTML = "";
+      if (!names.length) {
+        const empty = document.createElement("div");
+        empty.className = "meta-line";
+        empty.textContent = "No notes saved yet.";
+        noteListEl.appendChild(empty);
+      } else {
+        names.forEach((name) => {
+          const row = document.createElement("div");
+          row.className = "list-row";
+          const left = document.createElement("div");
+          left.style.flex = "1";
+          const title = document.createElement("strong");
+          title.textContent = name;
+          const body = document.createElement("div");
+          body.className = "meta-line";
+          body.style.whiteSpace = "pre-wrap";
+          body.textContent = notes[name];
+          left.appendChild(title);
+          left.appendChild(body);
+          const del = document.createElement("button");
+          del.className = "icon-del";
+          del.textContent = "Delete";
+          del.addEventListener("click", () => {
+            const curr = loadJSON(STORAGE_KEYS.notes, {});
+            delete curr[name];
+            saveJSON(STORAGE_KEYS.notes, curr);
+            renderNotes();
+            scheduleCloudPush();
+          });
+          row.appendChild(left);
+          row.appendChild(del);
+          noteListEl.appendChild(row);
+        });
+      }
+      updateBadges();
+    }
+
+    function renderHealth() {
+      const logs = loadJSON(STORAGE_KEYS.health, []);
+      healthStatsEl.innerHTML = "";
+      const recent7 = logs.slice(0, 7);
+      const avg = (arr) => arr.length ? (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(1) : "—";
+      const sleeps = recent7.map((l) => l.sleep).filter((v) => typeof v === "number");
+      const waters = recent7.map((l) => l.water).filter((v) => typeof v === "number");
+      const moods = recent7.map((l) => l.mood).filter((v) => typeof v === "number");
+
+      [
+        ["Entries", String(logs.length)],
+        ["Avg Sleep (7)", sleeps.length ? `${avg(sleeps)} hrs` : "—"],
+        ["Avg Water (7)", waters.length ? `${avg(waters)} gl` : "—"],
+        ["Avg Mood (7)", moods.length ? `${avg(moods)} / 5` : "—"]
+      ].forEach(([label, val]) => {
+        const card = document.createElement("div");
+        card.className = "stat-card";
+        card.innerHTML = `<div class="stat-label">${label}</div><div class="stat-val">${val}</div>`;
+        healthStatsEl.appendChild(card);
+      });
+
+      healthListEl.innerHTML = "";
+      if (!logs.length) {
+        const empty = document.createElement("div");
+        empty.className = "meta-line";
+        empty.textContent = "No health entries yet.";
+        healthListEl.appendChild(empty);
+      } else {
+        logs.forEach((entry, idx) => {
+          const row = document.createElement("div");
+          row.className = "list-row";
+          const left = document.createElement("div");
+          left.style.flex = "1";
+          const head = document.createElement("strong");
+          head.textContent = `${entry.date} • ${entry.category || "Daily Check-in"}`;
+          const metrics = [];
+          if (typeof entry.sleep === "number") metrics.push(`Sleep: ${entry.sleep}h`);
+          if (typeof entry.water === "number") metrics.push(`Water: ${entry.water} glasses`);
+          if (typeof entry.mood === "number") metrics.push(`Mood: ${entry.mood}/5`);
+          const mLine = document.createElement("div");
+          mLine.className = "meta-line";
+          mLine.textContent = metrics.join("  |  ") || "Note entry";
+          left.appendChild(head);
+          left.appendChild(mLine);
+          if (entry.notes) {
+            const nLine = document.createElement("div");
+            nLine.style.cssText = "margin-top:6px; font-size:13px; white-space:pre-wrap;";
+            nLine.textContent = entry.notes;
+            left.appendChild(nLine);
+          }
+          const del = document.createElement("button");
+          del.className = "icon-del";
+          del.textContent = "Delete";
+          del.addEventListener("click", () => {
+            const curr = loadJSON(STORAGE_KEYS.health, []);
+            curr.splice(idx, 1);
+            saveJSON(STORAGE_KEYS.health, curr);
+            renderHealth();
+            scheduleCloudPush();
+          });
+          row.appendChild(left);
+          row.appendChild(del);
+          healthListEl.appendChild(row);
+        });
+      }
+      updateBadges();
+    }
+
+    function renderMemory() {
+      const mem = loadJSON(STORAGE_KEYS.memory, []);
+      memoryListEl.innerHTML = "";
+      if (!mem.length) {
+        const empty = document.createElement("div");
+        empty.className = "meta-line";
+        empty.textContent = "Nothing saved yet. Spark automatically saves important facts as you chat.";
+        memoryListEl.appendChild(empty);
+        return;
+      }
+      mem.forEach((fact, idx) => {
+        const row = document.createElement("div");
+        row.className = "list-row";
+        const span = document.createElement("span");
+        span.style.fontSize = "13px";
+        span.textContent = fact;
+        const del = document.createElement("button");
+        del.className = "icon-del";
+        del.textContent = "x";
+        del.addEventListener("click", () => {
+          const curr = loadJSON(STORAGE_KEYS.memory, []);
+          curr.splice(idx, 1);
+          saveJSON(STORAGE_KEYS.memory, curr);
+          renderMemory();
+          scheduleCloudPush();
+        });
+        row.appendChild(span);
+        row.appendChild(del);
+        memoryListEl.appendChild(row);
+      });
+    }
+
+    function renderAll() {
+      renderChatList();
+      renderChatLog();
+      renderTasks();
+      renderNotes();
+      renderHealth();
+      renderMemory();
+      renderJobs();
+    }
+
+    // --- Agent Tools ---
+    const TOOL_FUNCTIONS = {
+      add_task({ title }) {
+        const tasks = loadJSON(STORAGE_KEYS.tasks, []);
+        const clean = String(title || "").trim();
+        if (!clean) return "Empty task ignored.";
+        if (tasks.some((t) => !t.done && t.title.toLowerCase() === clean.toLowerCase())) {
+          return `Task already exists: '${clean}'`;
+        }
+        tasks.push({ title: clean, done: false });
+        saveJSON(STORAGE_KEYS.tasks, tasks);
+        renderTasks();
+        scheduleCloudPush();
+        return clean;
+      },
+      list_tasks() {
+        const tasks = loadJSON(STORAGE_KEYS.tasks, []);
+        return tasks.length ? tasks.map((t, i) => `${i + 1}. [${t.done ? "x" : " "}] ${t.title}`).join("\n") : "No tasks saved.";
+      },
+      complete_task({ task_number }) {
+        const tasks = loadJSON(STORAGE_KEYS.tasks, []);
+        const idx = Number(task_number) - 1;
+        if (idx >= 0 && idx < tasks.length) {
+          tasks[idx].done = true;
+          saveJSON(STORAGE_KEYS.tasks, tasks);
+          renderTasks();
+          scheduleCloudPush();
+          return `Completed task #${task_number}: '${tasks[idx].title}'`;
+        }
+        return `Task #${task_number} not found.`;
+      },
+      delete_task({ task_number }) {
+        const tasks = loadJSON(STORAGE_KEYS.tasks, []);
+        const idx = Number(task_number) - 1;
+        if (idx >= 0 && idx < tasks.length) {
+          const [removed] = tasks.splice(idx, 1);
+          saveJSON(STORAGE_KEYS.tasks, tasks);
+          renderTasks();
+          scheduleCloudPush();
+          return `Deleted task #${task_number}: '${removed.title}'`;
+        }
+        return `Task #${task_number} not found.`;
+      },
+      save_note({ filename, content }) {
+        const name = cleanNoteName(filename);
+        const notes = loadJSON(STORAGE_KEYS.notes, {});
+        notes[name] = String(content || "");
+        saveJSON(STORAGE_KEYS.notes, notes);
+        renderNotes();
+        scheduleCloudPush();
+        return name;
+      },
+      read_note({ filename }) {
+        const name = cleanNoteName(filename);
+        const notes = loadJSON(STORAGE_KEYS.notes, {});
+        return name in notes ? notes[name] : `Note '${name}' not found.`;
+      },
+      list_notes() {
+        const names = Object.keys(loadJSON(STORAGE_KEYS.notes, {})).sort();
+        return names.length ? names.join(", ") : "No notes saved.";
+      },
+      log_health({ date, category, sleep_hours, water_glasses, water_add, mood, notes }) {
+        const logs = loadJSON(STORAGE_KEYS.health, []);
+        const entryDate = date || todayISO();
+        const entryCat = category || "Daily Check-in";
+        const cleanNotes = String(notes || "").trim();
+
+        const sleepVal = typeof sleep_hours === "number" && !Number.isNaN(sleep_hours) ? sleep_hours : null;
+        const waterVal = typeof water_glasses === "number" && !Number.isNaN(water_glasses) ? water_glasses : null;
+        const waterAddVal = typeof water_add === "number" && !Number.isNaN(water_add) ? water_add : null;
+        const moodVal = typeof mood === "number" && !Number.isNaN(mood) ? mood : null;
+
+        const existing = entryCat === "Daily Check-in"
+          ? logs.find((l) => l.date === entryDate && (l.category || "Daily Check-in") === "Daily Check-in")
+          : null;
+
+        let target;
+        if (existing) {
+          if (sleepVal !== null) existing.sleep = sleepVal;
+          if (waterVal !== null) existing.water = waterVal;
+          else if (waterAddVal !== null) existing.water = (existing.water || 0) + waterAddVal;
+          if (moodVal !== null) existing.mood = moodVal;
+          if (cleanNotes && !(existing.notes || "").toLowerCase().includes(cleanNotes.toLowerCase())) {
+            existing.notes = existing.notes ? `${existing.notes} | ${cleanNotes}` : cleanNotes;
+          }
+          target = existing;
+        } else {
+          target = {
+            date: entryDate,
+            category: entryCat,
+            sleep: sleepVal,
+            water: waterVal !== null ? waterVal : (waterAddVal !== null ? waterAddVal : null),
+            mood: moodVal,
+            notes: cleanNotes
+          };
+          logs.unshift(target);
+        }
+
+        saveJSON(STORAGE_KEYS.health, logs);
+        renderHealth();
+        scheduleCloudPush();
+
+        const parts = [];
+        if (sleepVal !== null) parts.push(`Sleep ${target.sleep}h`);
+        if (waterVal !== null || waterAddVal !== null) parts.push(`Water ${target.water} gl`);
+        if (moodVal !== null) parts.push(`Mood ${target.mood}/5`);
+        if (cleanNotes) parts.push(cleanNotes.slice(0, 45));
+        return `${entryCat} (${parts.join(", ") || entryDate})`;
+      },
+      get_health_summary({ limit }) {
+        const logs = loadJSON(STORAGE_KEYS.health, []).slice(0, Number(limit) || 7);
+        if (!logs.length) return "No health logs recorded yet.";
+        return logs.map((e) =>
+          `${e.date} [${e.category}] sleep:${e.sleep ?? "-"}h water:${e.water ?? "-"} mood:${e.mood ?? "-"}/5 ${e.notes ? "- " + e.notes : ""}`
+        ).join("\n");
+      },
+      remember_fact({ fact }) {
+        const mem = loadJSON(STORAGE_KEYS.memory, []);
+        const clean = String(fact || "").trim();
+        if (!clean) return "Empty fact ignored.";
+        const norm = clean.toLowerCase().replace(/[^a-z0-9]/g, "");
+        const exists = mem.some((m) => m.toLowerCase().replace(/[^a-z0-9]/g, "") === norm);
+        if (!exists) {
+          mem.push(clean);
+          saveJSON(STORAGE_KEYS.memory, mem.slice(-40));
+          renderMemory();
+          scheduleCloudPush();
+          return clean;
+        }
+        return `Already remembered: '${clean}'`;
+      },
+      forget_fact({ keyword }) {
+        const mem = loadJSON(STORAGE_KEYS.memory, []);
+        const kw = String(keyword || "").trim().toLowerCase();
+        if (!kw) return "No keyword provided.";
+        const next = mem.filter((m) => !m.toLowerCase().includes(kw));
+        if (next.length === mem.length) return `No memory matching '${keyword}' found.`;
+        saveJSON(STORAGE_KEYS.memory, next);
+        renderMemory();
+        scheduleCloudPush();
+        return `Forgot memory matching '${keyword}'`;
+      },
+      async web_search({ query }) {
+        const cleanQuery = String(query || "").trim();
+        if (!cleanQuery) return "Empty search query.";
+        const resp = await fetch(GROQ_CHAT_URL, {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + getApiKey(), "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: MODEL_ID,
+            messages: [
+              {
+                role: "system",
+                content:
+                  `You are a live web researcher. Today's local date is ${todayISO()}. ` +
+                  "Always use browser_search to look up live facts, cinema showtimes, or real YouTube watch URLs (https://www.youtube.com/watch?v=...). " +
+                  "Return concise, factual results with exact working URLs from the pages you actually read."
+              },
+              { role: "user", content: cleanQuery }
+            ],
+            tools: [{ type: "browser_search" }],
+            tool_choice: "auto",
+            temperature: 0.2,
+            max_completion_tokens: 4000
+          })
+        });
+        if (!resp.ok) throw new Error(`Web Search Error ${resp.status}: ${await resp.text()}`);
+        const data = await resp.json();
+        const msg = data.choices?.[0]?.message || {};
+        const usedSearch = Array.isArray(msg.executed_tools) && msg.executed_tools.length > 0;
+        const text = (msg.content || "").trim();
+        return usedSearch
+          ? `[Live Web Search Results]\n${text}`
+          : `[Live search returned no pages — tell the user you could not fetch live results]\n${text}`;
+      },
+      async run_background_task({ prompt }) {
+        const data = await startBackgroundJob(prompt);
+        return `Started cloud background job (${data?.jobId || "running"}). Spark will keep working even if you switch tabs or close the app, and will alert you in Background Jobs when done.`;
+      },
+      open_in_browser({ url }) {
+        return `Opened ${openInBuiltInBrowser(url)} inside Spark's Split View.`;
+      },
+      get_device_info() {
+        return `Time: ${new Date().toLocaleString()} | Online: ${navigator.onLine ? "Yes" : "No"}`;
+      }
+    };
+
+    const WRITE_TOOL_META = {
+      log_health: { key: STORAGE_KEYS.health, label: "Health Log", render: renderHealth },
+      remember_fact: { key: STORAGE_KEYS.memory, label: "Memory", render: renderMemory },
+      forget_fact: { key: STORAGE_KEYS.memory, label: "Memory", render: renderMemory },
+      add_task: { key: STORAGE_KEYS.tasks, label: "Tasks", render: renderTasks },
+      save_note: { key: STORAGE_KEYS.notes, label: "Notes", render: renderNotes }
+    };
+
+    const TOOLS_SCHEMA = [
+      { type: "function", function: { name: "add_task", description: "Proactively add a task whenever the user mentions something concrete they need or plan to do.", parameters: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } } },
+      { type: "function", function: { name: "list_tasks", description: "List all tasks.", parameters: { type: "object", properties: {} } } },
+      { type: "function", function: { name: "complete_task", description: "Complete a task by 1-based number.", parameters: { type: "object", properties: { task_number: { type: "integer" } }, required: ["task_number"] } } },
+      { type: "function", function: { name: "delete_task", description: "Delete a task by 1-based number.", parameters: { type: "object", properties: { task_number: { type: "integer" } }, required: ["task_number"] } } },
+      { type: "function", function: { name: "save_note", description: "Save a text note.", parameters: { type: "object", properties: { filename: { type: "string" }, content: { type: "string" } }, required: ["filename", "content"] } } },
+      { type: "function", function: { name: "read_note", description: "Read a saved note.", parameters: { type: "object", properties: { filename: { type: "string" } }, required: ["filename"] } } },
+      { type: "function", function: { name: "list_notes", description: "List saved notes.", parameters: { type: "object", properties: {} } } },
+      { type: "function", function: { name: "log_health", description: "Automatically log health data whenever the user casually mentions sleep, water intake, workouts, symptoms, weight, mood, medications, or checkup/lab notes. Daily Check-ins auto-merge for the same date.", parameters: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD (defaults to today)" }, category: { type: "string", enum: ["Daily Check-in", "Workout", "Report / Checkup"] }, sleep_hours: { type: "number" }, water_glasses: { type: "number", description: "Total glasses today" }, water_add: { type: "number", description: "Additional glasses just drunk" }, mood: { type: "integer", description: "1 to 5" }, notes: { type: "string" } } } } },
+      { type: "function", function: { name: "get_health_summary", description: "Read recent health log entries.", parameters: { type: "object", properties: { limit: { type: "integer" } } } } },
+      { type: "function", function: { name: "remember_fact", description: "Automatically save any lasting personal fact, preference, allergy, health condition, goal, location, or routine shared in normal conversation without needing the user to say 'remember that'.", parameters: { type: "object", properties: { fact: { type: "string", description: "Short standalone fact about the user" } }, required: ["fact"] } } },
+      { type: "function", function: { name: "forget_fact", description: "Remove an outdated or corrected personal fact from memory.", parameters: { type: "object", properties: { keyword: { type: "string" } }, required: ["keyword"] } } },
+      { type: "function", function: { name: "web_search", description: "Search the live internet right now for real-time info: movie showtimes, YouTube videos & exact watch URLs, news, prices, or current events.", parameters: { type: "object", properties: { query: { type: "string", description: "Specific search query including cinema/location and today's date when relevant" } }, required: ["query"] } } },
+      { type: "function", function: { name: "run_background_task", description: "Start a cloud background research task when the user asks to research or run something in the background and notify them when done.", parameters: { type: "object", properties: { prompt: { type: "string", description: "Detailed research instructions for the background worker" } }, required: ["prompt"] } } },
+      { type: "function", function: { name: "open_in_browser", description: "ONLY call when the user explicitly asks to open a website inside Split View. NEVER use this to search for showtimes, YouTube videos, or live info—call web_search instead.", parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] } } },
+      { type: "function", function: { name: "get_device_info", description: "Get current date/time.", parameters: { type: "object", properties: {} } } }
+    ];
+
+    function buildSystemPrompt() {
+      const mem = loadJSON(STORAGE_KEYS.memory, []);
+      const memBlock = mem.length ? "\nUser facts you already remember:\n- " + mem.join("\n- ") : "";
+      const today = todayISO();
+      const todayHealth = loadJSON(STORAGE_KEYS.health, []).filter((e) => e.date === today);
+      const healthBlock = todayHealth.length
+        ? `\nHealth already logged today (${today}):\n- ` + todayHealth.map((e) =>
+            `[${e.category}] sleep:${e.sleep ?? "-"}h water:${e.water ?? "-"} mood:${e.mood ?? "-"}/5 ${e.notes || ""}`
+          ).join("\n- ")
+        : "";
+
+      return (
+        `You are Spark, a helpful, concise personal assistant. Today's local date is ${today}.\n` +
+        "PROACTIVE AUTO-SAVE RULES (run these automatically without waiting for 'remember that' or 'log this'):\n" +
+        "1. Health (`log_health`): Whenever the user mentions sleep, water, workouts, symptoms, weight, meals/diet issues, mood/energy, medications, or medical checkups, silently call `log_health`. Use 'Daily Check-in' for daily metrics/symptoms (use `water_add` when they drank extra glasses), 'Workout' for exercise, and 'Report / Checkup' for checkup notes. Skip if identical data is already logged today.\n" +
+        "2. Personal Memory (`remember_fact`): Whenever the user reveals a lasting fact, preference, allergy, condition, goal, job/study detail, or routine, silently save a short standalone fact with `remember_fact`. Do not duplicate facts already listed below, and ignore temporary chatter. Use `forget_fact` if something changed.\n" +
+        "3. Tasks (`add_task`): When the user states something concrete they need to do, proactively add it with `add_task`.\n" +
+        "4. Reply naturally to the user's message—the UI already displays an auto-save confirmation badge. NEVER claim you added a task, note, memory, or health entry unless you actually called that tool in this turn.\n" +
+        "5. For health topics, encourage healthy habits and remind the user you are not a doctor for medical issues. Never output raw base64 image data.\n" +
+        `6. Live Web & Movie Showtime Research (\`web_search\`): ALWAYS call \`web_search\` (never \`open_in_browser\`) for current events, YouTube video lookups, or cinema showtimes, using today's real date (${today}). Present showtimes in a clean Markdown table (Cinema | Movie | Times | Format | Booking Link).\n` +
+        "7. Background Mode (`run_background_task`): When the user explicitly asks to research or run something in the background (or 'notify me when done'), call `run_background_task` with a clear prompt and let them know it is running in Background Jobs.\n" +
+        "8. YouTube Videos: Call `web_search` to find real `https://www.youtube.com/watch?v=...` URLs and include the full link in your reply—the UI automatically renders a playable inline YouTube player. Only call `open_in_browser` if the user explicitly asks to open a site in Split View." +
+        memBlock +
+        healthBlock
+      );
+    }
+
+    function appendAutoSavePill(label, summary, onUndo) {
+      welcomeScreen.style.display = "none";
+      const pill = document.createElement("div");
+      pill.className = "tool-pill saved";
+      const textSpan = document.createElement("span");
+      textSpan.textContent = `Auto-saved to ${label}: ${summary} ✓`;
+      pill.appendChild(textSpan);
+      if (typeof onUndo === "function") {
+        const undoBtn = document.createElement("button");
+        undoBtn.type = "button";
+        undoBtn.className = "tool-undo";
+        undoBtn.textContent = "Undo";
+        undoBtn.addEventListener("click", () => {
+          onUndo();
+          textSpan.textContent = `Undone (${label})`;
+          undoBtn.remove();
+          pill.classList.remove("saved");
+        });
+        pill.appendChild(undoBtn);
+      }
+      chatLog.appendChild(pill);
+      chatScroll.scrollTop = chatScroll.scrollHeight;
+    }
+
+    function buildWorkingMessages(history, maxChars = 9000) {
+      const recent = [];
+      let total = 0;
+      let imagesUsed = 0;
+      for (let i = history.length - 1; i >= 0; i--) {
+        let text = String(history[i].content || "");
+        if (text.length > 3000) text = text.slice(0, 3000) + "\n...[trimmed]";
+        if (recent.length > 0 && total + text.length > maxChars) break;
+
+        const imgs = Array.isArray(history[i].images) ? history[i].images : [];
+        if (history[i].role === "user" && imgs.length > 0 && imagesUsed < MAX_IMAGES) {
+          const allowed = imgs.slice(0, MAX_IMAGES - imagesUsed);
+          imagesUsed += allowed.length;
+          const parts = [{ type: "text", text: text || "Analyze the attached image(s)." }];
+          allowed.forEach((url) => parts.push({ type: "image_url", image_url: { url } }));
+          recent.unshift({ role: "user", content: parts });
+        } else {
+          const note = imgs.length > 0 ? `${text}\n[${imgs.length} earlier image(s) omitted]` : text;
+          recent.unshift({ role: history[i].role, content: note });
+        }
+        total += text.length;
+      }
+      return {
+        messages: [{ role: "system", content: buildSystemPrompt() }, ...recent],
+        hasImages: imagesUsed > 0
+      };
+    }
+
+    async function callGroq(apiKey, messages, useVision = false) {
+      const resp = await fetch(GROQ_CHAT_URL, {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + apiKey, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: useVision ? VISION_MODEL_ID : MODEL_ID,
+          messages,
+          tools: TOOLS_SCHEMA,
+          tool_choice: "auto",
+          temperature: 0.4,
+          max_completion_tokens: 2000
+        })
+      });
+      if (!resp.ok) throw new Error(`API Error ${resp.status}: ${await resp.text()}`);
+      return resp.json();
+    }
+
+    async function sendUserMessage(userText, images = []) {
+      const apiKey = getApiKey();
+      if (!apiKey) {
+        appendMessageDOM("system", "Tap the gear icon (top-right) and save your Groq API key first.");
+        return;
+      }
+      const chat = getActiveChat(true);
+      if (chat.messages.length === 0) {
+        chat.title = (userText || "Image reference").slice(0, 36);
+        renderChatList();
+      }
+      appendMessageDOM("user", userText, images);
+
+      const { messages: workingMessages, hasImages } = buildWorkingMessages([
+        ...chat.messages,
+        { role: "user", content: userText, images }
+      ]);
+      sendBtn.disabled = true;
+      try {
+        for (let step = 0; step < 5; step++) {
+          const data = await callGroq(apiKey, workingMessages, hasImages);
+          const msg = data.choices[0].message;
+          const toolCalls = msg.tool_calls || [];
+          if (!toolCalls.length) {
+            const reply = (msg.content || "Done.").trim();
+            chat.messages.push(images.length ? { role: "user", content: userText, images } : { role: "user", content: userText });
+            chat.messages.push({ role: "assistant", content: reply });
+            chat.messages = chat.messages.slice(-30);
+            saveJSON(STORAGE_KEYS.chats, chats);
+            scheduleCloudPush();
+            appendMessageDOM("spark", reply);
+            return;
+          }
+          workingMessages.push({ role: "assistant", content: msg.content || "", tool_calls: toolCalls });
+          for (const tc of toolCalls) {
+            const fnName = tc.function.name;
+            let args = {};
+            try { args = typeof tc.function.arguments === "string" ? JSON.parse(tc.function.arguments || "{}") : (tc.function.arguments || {}); } catch {}
+
+            const meta = WRITE_TOOL_META[fnName];
+            const prevRaw = meta ? localStorage.getItem(meta.key) : null;
+            if (!meta) {
+              const label = fnName === "web_search"
+                ? `Searching the live web: "${args.query || ""}"...`
+                : fnName === "run_background_task"
+                  ? "Starting cloud background job..."
+                  : `Running ${fnName}...`;
+              appendMessageDOM("tool", label);
+            }
+            const fn = TOOL_FUNCTIONS[fnName];
+            let result;
+            if (fn) {
+              try { result = await fn(args); }
+              catch (err) { result = `Tool error: ${err.message}`; }
+            } else {
+              result = `Unknown tool: ${fnName}`;
+            }
+
+            if (meta) {
+              const changed = localStorage.getItem(meta.key) !== prevRaw;
+              if (changed) {
+                appendAutoSavePill(meta.label, String(result), () => {
+                  if (prevRaw === null) localStorage.removeItem(meta.key);
+                  else localStorage.setItem(meta.key, prevRaw);
+                  meta.render();
+                  scheduleCloudPush();
+                });
+              }
+            }
+
+            workingMessages.push({ role: "tool", tool_call_id: tc.id, name: fnName, content: String(result) });
+          }
+        }
+        appendMessageDOM("system", "Stopped after too many tool steps.");
+      } catch (err) {
+        appendMessageDOM("system", err.message);
+      } finally {
+        sendBtn.disabled = false;
+        userInput.focus();
+      }
+    }
+
+    // --- Voice Recording (Groq Whisper + SVG Mic) ---
+    let mediaRecorder = null, audioStream = null, audioChunks = [], recordTimer = null, recordSeconds = 0, isRecording = false;
+    const MIC_ICON_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg>';
+    const STOP_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+
+    function pickAudioFormat() {
+      const formats = [
+        { mime: "audio/webm;codecs=opus", ext: "webm" },
+        { mime: "audio/webm", ext: "webm" },
+        { mime: "audio/mp4", ext: "m4a" },
+        { mime: "audio/ogg;codecs=opus", ext: "ogg" }
+      ];
+      if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported) {
+        for (const f of formats) if (MediaRecorder.isTypeSupported(f.mime)) return f;
+      }
+      return { mime: "", ext: "webm" };
+    }
+    function cleanupMic() {
+      if (recordTimer) { clearInterval(recordTimer); recordTimer = null; }
+      if (audioStream) { audioStream.getTracks().forEach((t) => t.stop()); audioStream = null; }
+      isRecording = false;
+      micBtn.classList.remove("recording");
+    }
+    function setMicState(mode, timeText = "0:00") {
+      if (mode === "recording") {
+        micBtn.classList.add("recording");
+        micBtn.title = "Stop recording";
+        micBtn.innerHTML = `${STOP_ICON_SVG}<span>${timeText}</span>`;
+      } else if (mode === "loading") {
+        micBtn.classList.remove("recording");
+        micBtn.title = "Transcribing...";
+        micBtn.textContent = "...";
+      } else {
+        micBtn.classList.remove("recording");
+        micBtn.title = "Use microphone";
+        micBtn.innerHTML = MIC_ICON_SVG;
+      }
+    }
+    async function transcribeAudio(blob, ext) {
+      const formData = new FormData();
+      formData.append("file", blob, `dictation.${ext}`);
+      formData.append("model", STT_MODEL_ID);
+      formData.append("response_format", "json");
+      const resp = await fetch(GROQ_STT_URL, { method: "POST", headers: { "Authorization": "Bearer " + getApiKey() }, body: formData });
+      if (!resp.ok) throw new Error(`Voice Error ${resp.status}: ${await resp.text()}`);
+      return ((await resp.json()).text || "").trim();
+    }
+    async function toggleMic() {
+      if (isRecording) {
+        if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
+        else { cleanupMic(); setMicState("idle"); }
+        return;
+      }
+      if (!getApiKey()) { appendMessageDOM("system", "Save your Groq API key in Settings first."); return; }
+      try { audioStream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+      catch (err) { appendMessageDOM("system", `Mic access blocked (${err.name}). Allow microphone permission.`); return; }
+
+      const fmt = pickAudioFormat();
+      audioChunks = [];
+      try { mediaRecorder = fmt.mime ? new MediaRecorder(audioStream, { mimeType: fmt.mime }) : new MediaRecorder(audioStream); }
+      catch { mediaRecorder = new MediaRecorder(audioStream); }
+
+      mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) audioChunks.push(e.data); };
+      mediaRecorder.onstop = async () => {
+        const blobType = mediaRecorder.mimeType || fmt.mime || "audio/webm";
+        const ext = blobType.includes("mp4") ? "m4a" : blobType.includes("ogg") ? "ogg" : "webm";
+        const blob = new Blob(audioChunks, { type: blobType });
+        cleanupMic();
+        if (blob.size < 400) { setMicState("idle"); return; }
+        micBtn.disabled = true;
+        setMicState("loading");
+        try {
+          const text = await transcribeAudio(blob, ext);
+          if (text) {
+            userInput.value = userInput.value ? `${userInput.value.trim()} ${text}` : text;
+            userInput.focus();
+            if (autoSendVoice.checked) {
+              const toSend = userInput.value.trim();
+              userInput.value = "";
+              sendUserMessage(toSend);
+            }
+          }
+        } catch (err) { appendMessageDOM("system", err.message); }
+        finally { micBtn.disabled = false; setMicState("idle"); }
+      };
+      mediaRecorder.start();
+      isRecording = true;
+      recordSeconds = 0;
+      setMicState("recording", "0:00");
+      recordTimer = setInterval(() => {
+        recordSeconds += 1;
+        setMicState("recording", `${Math.floor(recordSeconds / 60)}:${String(recordSeconds % 60).padStart(2, "0")}`);
+      }, 1000);
+    }
+
+    // --- Navigation & Event Listeners ---
+    function startNewChat() {
+      activeChatId = null;
+      localStorage.removeItem(STORAGE_KEYS.activeChat);
+      pendingImages = [];
+      renderPendingImages();
+      switchView("chat");
+      sidebar.classList.add("collapsed");
+      renderChatList();
+      renderChatLog();
+      userInput.focus();
+    }
+
+    menuToggleBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      sidebar.classList.toggle("collapsed");
+    });
+    newChatBtn.addEventListener("click", startNewChat);
+    topbarLogoBtn?.addEventListener("click", startNewChat);
+    sidebarLogoBtn?.addEventListener("click", startNewChat);
+    topbarJobsPill?.addEventListener("click", () => switchView("jobs"));
+
+    userInput.addEventListener("input", () => {
+      if (userInput.value.length > 0 && !sidebar.classList.contains("collapsed")) {
+        sidebar.classList.add("collapsed");
+      }
+    });
+    document.addEventListener("click", (e) => {
+      if (!sidebar.classList.contains("collapsed") && !sidebar.contains(e.target) && !menuToggleBtn.contains(e.target)) {
+        sidebar.classList.add("collapsed");
+      }
+    });
+    chatListEl.addEventListener("click", (e) => {
+      if (e.target.closest(".chat-item-title")) sidebar.classList.add("collapsed");
+    });
+    navBtns.forEach((btn) => btn.addEventListener("click", () => switchView(btn.dataset.view)));
+    document.querySelectorAll(".chip-card").forEach((chip) => chip.addEventListener("click", () => sendUserMessage(chip.dataset.prompt)));
+
+    attachBtn.addEventListener("click", () => imageInput.click());
+    imageInput.addEventListener("change", async () => {
+      await addImageFiles(imageInput.files);
+      imageInput.value = "";
+    });
+    userInput.addEventListener("paste", async (e) => {
+      const items = Array.from(e.clipboardData?.items || []);
+      const imgFiles = items
+        .filter((it) => it.type && it.type.startsWith("image/"))
+        .map((it) => it.getAsFile())
+        .filter(Boolean);
+      if (imgFiles.length) {
+        e.preventDefault();
+        await addImageFiles(imgFiles);
+      }
+    });
+    chatForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = userInput.value.trim();
+      const imgs = pendingImages.slice();
+      if (!text && !imgs.length) return;
+      userInput.value = "";
+      pendingImages = [];
+      renderPendingImages();
+      sendUserMessage(text, imgs);
+    });
+    micBtn.addEventListener("click", toggleMic);
+
+    bgJobForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const prompt = bgJobInput.value.trim();
+      if (!prompt) return;
+      bgJobSubmitBtn.disabled = true;
+      bgJobStatusMsg.textContent = "Launching background worker...";
+      try {
+        await startBackgroundJob(prompt);
+        bgJobInput.value = "";
+        bgJobStatusMsg.textContent = "Job started! You can switch tabs or close Spark—alerts will ping when done.";
+      } catch (err) {
+        bgJobStatusMsg.textContent = err.message;
+      } finally {
+        bgJobSubmitBtn.disabled = false;
+      }
+    });
+    jobsNotifBtn.addEventListener("click", requestAlertsPermission);
+    notifPermBtn.addEventListener("click", requestAlertsPermission);
+    refreshJobsBtn.addEventListener("click", loadBackgroundJobs);
+
+    taskForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const title = newTaskInput.value.trim();
+      if (!title) return;
+      newTaskInput.value = "";
+      TOOL_FUNCTIONS.add_task({ title });
+    });
+    noteForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const filename = noteTitleInput.value.trim();
+      const content = noteBodyInput.value.trim();
+      if (!filename || !content) return;
+      noteTitleInput.value = "";
+      noteBodyInput.value = "";
+      TOOL_FUNCTIONS.save_note({ filename, content });
+    });
+    healthForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      TOOL_FUNCTIONS.log_health({
+        date: healthDate.value || todayISO(),
+        category: healthCategory.value,
+        sleep_hours: healthSleep.value ? Number(healthSleep.value) : null,
+        water_glasses: healthWater.value ? Number(healthWater.value) : null,
+        mood: healthMood.value ? Number(healthMood.value) : null,
+        notes: healthNotes.value
+      });
+      healthSleep.value = ""; healthWater.value = ""; healthMood.value = ""; healthNotes.value = "";
+    });
+
+    toggleBrowserBtn.addEventListener("click", () => {
+      browserPane.classList.toggle("open");
+      toggleBrowserBtn.classList.toggle("active", browserPane.classList.contains("open"));
+    });
+    closeBrowserBtn.addEventListener("click", () => {
+      browserPane.classList.remove("open");
+      toggleBrowserBtn.classList.remove("active");
+    });
+    browserGoBtn.addEventListener("click", () => openInBuiltInBrowser(browserUrlInput.value));
+    browserUrlInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); openInBuiltInBrowser(browserUrlInput.value); }
+    });
+
+    function openSettings() {
+      apiKeyInput.value = getApiKey();
+      autoSendVoice.checked = localStorage.getItem(STORAGE_KEYS.autoSend) === "1";
+      renderMemory();
+      updateAuthUI();
+      updateNotificationButtons();
+      settingsModal.classList.add("open");
+    }
+    settingsBtn.addEventListener("click", openSettings);
+    syncPill.addEventListener("click", () => {
+      if (sb && currentUser) pullFromCloud();
+      else openSettings();
+    });
+    closeSettingsBtn.addEventListener("click", () => settingsModal.classList.remove("open"));
+    settingsModal.addEventListener("click", (e) => { if (e.target === settingsModal) settingsModal.classList.remove("open"); });
+    saveKeyBtn.addEventListener("click", () => {
+      const key = apiKeyInput.value.trim();
+      if (key) localStorage.setItem(STORAGE_KEYS.apiKey, key);
+      else localStorage.removeItem(STORAGE_KEYS.apiKey);
+      localStorage.setItem(STORAGE_KEYS.autoSend, autoSendVoice.checked ? "1" : "0");
+      authStatusMsg.textContent = "Settings saved locally.";
+      renderChatLog();
+    });
+    clearMemoryBtn.addEventListener("click", () => {
+      saveJSON(STORAGE_KEYS.memory, []);
+      renderMemory();
+      scheduleCloudPush();
+    });
+
+    // --- Auth Buttons ---
+    signUpBtn.addEventListener("click", async () => {
+      if (!sb) return;
+      authStatusMsg.textContent = "Creating account...";
+      const { data, error } = await sb.auth.signUp({
+        email: authEmail.value.trim(),
+        password: authPassword.value
+      });
+      if (error) { authStatusMsg.textContent = error.message; return; }
+      if (data.session) {
+        currentUser = data.user;
+        updateAuthUI();
+        await pushToCloud();
+        await loadBackgroundJobs();
+        subscribeToJobs();
+      } else {
+        authStatusMsg.textContent = "Account created! Check your email to confirm, then click Sign In.";
+      }
+    });
+
+    signInBtn.addEventListener("click", async () => {
+      if (!sb) return;
+      authStatusMsg.textContent = "Signing in...";
+      const { data, error } = await sb.auth.signInWithPassword({
+        email: authEmail.value.trim(),
+        password: authPassword.value
+      });
+      if (error) { authStatusMsg.textContent = error.message; return; }
+      currentUser = data.user;
+      updateAuthUI();
+      await pullFromCloud();
+      await loadBackgroundJobs();
+      subscribeToJobs();
+    });
+
+    signOutBtn.addEventListener("click", async () => {
+      if (!sb) return;
+      unsubscribeFromJobs();
+      await sb.auth.signOut();
+      currentUser = null;
+      bgJobs = [];
+      renderJobs();
+      updateAuthUI();
+      authStatusMsg.textContent = "Signed out.";
+    });
+
+    syncNowBtn.addEventListener("click", async () => {
+      await pushToCloud();
+      await pullFromCloud();
+      await loadBackgroundJobs();
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && sb && currentUser) {
+        loadBackgroundJobs();
+      }
+    });
+
+    // --- Startup ---
+    healthDate.value = todayISO();
+    autoSendVoice.checked = localStorage.getItem(STORAGE_KEYS.autoSend) === "1";
+    updateNotificationButtons();
+    renderAll();
+
+    if (sb) {
+      sb.auth.getSession().then(async ({ data }) => {
+        currentUser = data.session ? data.session.user : null;
+        updateAuthUI();
+        if (currentUser) {
+          await pullFromCloud();
+          await loadBackgroundJobs();
+          subscribeToJobs();
+        }
+      });
+    } else {
+      updateAuthUI();
+    }
+  </script>
+</body>
+</html>
