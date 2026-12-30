@@ -818,6 +818,54 @@
     }
     .browser-note a { color: #93c5fd; text-decoration: none; }
     #browserFrame { flex: 1; border: none; background: #ffffff; width: 100%; }
+    .browser-modes {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .mode-btn {
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--text-muted);
+      border-radius: 999px;
+      padding: 2px 9px;
+      font-size: 11px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .mode-btn:hover { background: rgba(255, 255, 255, 0.10); color: var(--text-main); }
+    .mode-btn.active {
+      background: rgba(96, 165, 250, 0.24);
+      border-color: rgba(147, 197, 253, 0.45);
+      color: #dbeafe;
+      font-weight: 600;
+    }
+    #browserSnapWrap {
+      display: none;
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      background: rgba(10, 14, 24, 0.85);
+      flex-direction: column;
+      gap: 12px;
+    }
+    #browserSnapWrap.show { display: flex; }
+    #browserSnapWrap img {
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--glass-border);
+      cursor: zoom-in;
+    }
+    .snap-text-box {
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--text-muted);
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--glass-border);
+      border-radius: 12px;
+      padding: 12px;
+      white-space: pre-wrap;
+    }
 
     /* --- Liquid Glass Modal --- */
     .modal-backdrop {
@@ -1072,13 +1120,19 @@
         <!-- Split View Browser -->
         <section class="browser-pane" id="browserPane">
           <div class="browser-bar">
-            <input id="browserUrlInput" type="text" placeholder="Enter URL (e.g., en.wikipedia.org or YouTube link)" />
+            <input id="browserUrlInput" type="text" placeholder="Enter any URL (Google, GitHub, GSC, YouTube...)" />
             <button class="secondary-btn" id="browserGoBtn" type="button">Go</button>
+            <button class="primary-btn" id="browserAskBtn" type="button" style="padding:7px 12px; font-size:12px;" title="Ask Spark to summarize this page">Ask Spark</button>
             <button class="icon-del" id="closeBrowserBtn" type="button" title="Close Split View">X</button>
           </div>
           <div class="browser-note">
-            <span>Some sites block embeds for security.</span>
-            <a id="browserExternalBtn" href="https://en.wikipedia.org" target="_blank" rel="noopener noreferrer">Open in New Tab</a>
+            <div class="browser-modes">
+              <button class="mode-btn active" data-bmode="embed" type="button">Embed</button>
+              <button class="mode-btn" data-bmode="bypass" type="button">Bypass</button>
+              <button class="mode-btn" data-bmode="live" type="button">Live Snap</button>
+            </div>
+            <span id="browserStatusEl" style="flex:1; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Ready</span>
+            <a id="browserExternalBtn" href="https://en.wikipedia.org" target="_blank" rel="noopener noreferrer">New Tab</a>
           </div>
           <iframe
             id="browserFrame"
@@ -1086,6 +1140,7 @@
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation"
             referrerpolicy="no-referrer"
           ></iframe>
+          <div id="browserSnapWrap"></div>
         </section>
       </div>
     </div>
@@ -1763,15 +1818,134 @@
       return ytId ? "https://www.youtube.com/embed/" + encodeURIComponent(ytId) : url;
     }
 
-    function openInBuiltInBrowser(rawUrl) {
-      const fullUrl = normalizeUrl(rawUrl);
+    const browserModeBtns = document.querySelectorAll(".mode-btn[data-bmode]");
+    const browserStatusEl = document.getElementById("browserStatusEl");
+    const browserSnapWrap = document.getElementById("browserSnapWrap");
+    const browserAskBtn = document.getElementById("browserAskBtn");
+
+    let currentSplitUrl = "https://en.wikipedia.org";
+    let currentSplitMode = "embed";
+    let currentSplitText = "";
+
+    function setSplitModeUI(mode, statusText) {
+      currentSplitMode = mode;
+      browserModeBtns.forEach((b) => b.classList.toggle("active", b.dataset.bmode === mode));
+      if (statusText) browserStatusEl.textContent = statusText;
+    }
+
+    function isEmbedFriendly(url) {
+      return /(youtube\.com|youtu\.be|wikipedia\.org|wikimedia\.org)/i.test(url);
+    }
+
+    async function loadSplitView(fullUrl, mode) {
+      currentSplitUrl = fullUrl;
+      currentSplitText = "";
       browserUrlInput.value = fullUrl;
       browserExternalBtn.href = fullUrl;
-      browserFrame.src = toEmbedUrl(fullUrl);
+
+      if (mode === "embed") {
+        setSplitModeUI("embed", "Direct embed");
+        browserSnapWrap.classList.remove("show");
+        browserFrame.style.display = "block";
+        browserFrame.removeAttribute("srcdoc");
+        browserFrame.src = toEmbedUrl(fullUrl);
+        return;
+      }
+
+      if (!sb || !currentUser) {
+        setSplitModeUI("embed", "Sign in for Bypass/Live");
+        browserSnapWrap.classList.remove("show");
+        browserFrame.style.display = "block";
+        browserFrame.removeAttribute("srcdoc");
+        browserFrame.src = toEmbedUrl(fullUrl);
+        return;
+      }
+
+      const { data: sessionData } = await sb.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+
+      if (mode === "bypass") {
+        setSplitModeUI("bypass", "Bypassing...");
+        browserSnapWrap.classList.remove("show");
+        browserFrame.style.display = "block";
+        browserFrame.srcdoc = `<div style="font-family:sans-serif;padding:24px;color:#334155;">Loading ${fullUrl} via Bypass proxy...</div>`;
+
+        const { data, error } = await sb.functions.invoke("super-task", {
+          body: { url: fullUrl, mode: "fast" },
+          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined
+        });
+
+        if (!error && data && !data.blocked && data.html) {
+          currentSplitText = data.text || "";
+          browserFrame.srcdoc = data.html;
+          setSplitModeUI("bypass", "Bypass loaded");
+          return;
+        }
+        // Automatically fall back to Live Snap if site blocked direct proxy
+        return loadSplitView(fullUrl, "live");
+      }
+
+      if (mode === "live") {
+        setSplitModeUI("live", "Rendering live Chrome...");
+        browserFrame.style.display = "none";
+        browserSnapWrap.classList.add("show");
+        browserSnapWrap.innerHTML = `<div class="snap-text-box">Rendering ${fullUrl} in cloud Chrome... (takes ~4–8s)</div>`;
+
+        const { data, error } = await sb.functions.invoke("super-task", {
+          body: { url: fullUrl, mode: "browser" },
+          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined
+        });
+
+        if (error || !data) {
+          browserSnapWrap.innerHTML = `<div class="snap-text-box">Could not render live page. Try opening in New Tab.</div>`;
+          setSplitModeUI("live", "Render failed");
+          return;
+        }
+
+        currentSplitText = data.text || "";
+        browserSnapWrap.innerHTML = "";
+        if (data.screenshot) {
+          const img = document.createElement("img");
+          img.src = data.screenshot;
+          img.alt = "Live Split View render";
+          img.addEventListener("click", () => window.open(fullUrl, "_blank", "noopener,noreferrer"));
+          browserSnapWrap.appendChild(img);
+        }
+        if (data.text) {
+          const box = document.createElement("div");
+          box.className = "snap-text-box";
+          box.textContent = data.text.slice(0, 2500) + (data.text.length > 2500 ? "..." : "");
+          browserSnapWrap.appendChild(box);
+        }
+        setSplitModeUI("live", "Live Snap ready");
+      }
+    }
+
+    function openInBuiltInBrowser(rawUrl, preferredMode = "auto") {
+      const fullUrl = normalizeUrl(rawUrl);
       browserPane.classList.add("open");
       toggleBrowserBtn.classList.add("active");
+      const mode = preferredMode === "auto"
+        ? (isEmbedFriendly(fullUrl) ? "embed" : "bypass")
+        : preferredMode;
+      loadSplitView(fullUrl, mode);
       return fullUrl;
     }
+
+    browserModeBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        loadSplitView(normalizeUrl(browserUrlInput.value || currentSplitUrl), btn.dataset.bmode);
+      });
+    });
+
+    browserAskBtn?.addEventListener("click", () => {
+      const url = normalizeUrl(browserUrlInput.value || currentSplitUrl);
+      if (currentSplitText) {
+        sendUserMessage(`Summarize this page I have open in Split View (${url}):\n\n${currentSplitText.slice(0, 4500)}`);
+      } else {
+        sendUserMessage(`Read and summarize this page I have open in Split View: ${url}`);
+      }
+    });
 
     // --- Markdown + Table + YouTube Renderer ---
     function normalizeMarkdownTables(raw) {
