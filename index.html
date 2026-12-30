@@ -873,6 +873,22 @@
       <div class="section-label">Agents</div>
       <div class="nav-section">
         <button class="nav-btn active" data-view="chat" type="button"><span>General Agent</span></button>
+        <button class="nav-btn" data-view="jobs" type="button" style="display:none;"><span>Background Jobs</span><span class="nav-badge" id="jobsBadge">0</span></button>
+        <button class="nav-btn" data-view="tasks" type="button"><span>Tasks Agent</span><span class="nav-badge" id="tasksBadge">0</span></button>
+        <button class="nav-btn" data-view="notes" type="button"><span>Notes Agent</span><span class="nav-badge" id="notesBadge">0</span></button>
+        <button class="nav-btn" data-view="health" type="button"><span>Health Agent</span><span class="nav-badge" id="healthBadge">0</span></button>
+      </div>
+
+      <div class="section-header">
+        <div class="section-label">Recent chats</div>
+        <button class="new-chat-plus" id="newChatBtn" type="button" title="New chat">+</button>
+      </div>
+      <div class="chat-history-list" id="chatListEl"></div>
+    </aside>
+
+    <div class="workspace" id="workspaceEl">
+      <div class="nav-section">
+        <button class="nav-btn active" data-view="chat" type="button"><span>General Agent</span></button>
         <button class="nav-btn" data-view="jobs" type="button" style="display:none;"><span>Background Jobs</span><span class="badge" id="jobsBadge">0</span></button>
         <button class="nav-btn" data-view="tasks" type="button"><span>Tasks Agent</span><span class="badge" id="tasksBadge">0</span></button>
         <button class="nav-btn" data-view="notes" type="button"><span>Notes Agent</span><span class="badge" id="notesBadge">0</span></button>
