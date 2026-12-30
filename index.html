@@ -797,6 +797,22 @@
     }
     .browser-pane.open { width: 45%; min-width: 340px; border-left: 1px solid var(--glass-border); }
     .browser-bar {
+    .browser-pane.open { width: var(--split-width, 45%); min-width: 340px; border-left: 1px solid var(--glass-border); }
+    .browser-pane.resizing { transition: none; }
+    .split-resizer {
+      display: none;
+      width: 6px;
+      cursor: col-resize;
+      flex-shrink: 0;
+      background: transparent;
+      transition: background 0.15s ease;
+      z-index: 20;
+    }
+    .split-resizer:hover,
+    .split-resizer.active { background: rgba(147, 197, 253, 0.45); }
+    .content-split:has(.browser-pane.open) .split-resizer { display: block; }
+    body.resizing-split { user-select: none; cursor: col-resize; }
+    body.resizing-split iframe { pointer-events: none; }
       display: flex;
       align-items: center;
       gap: 6px;
@@ -928,6 +944,10 @@
 
     @media (max-width: 860px) {
       .browser-pane.open { position: fixed; top: 60px; bottom: 0; right: 0; width: 100%; min-width: 0; z-index: 30; }
+      @media (max-width: 860px) {
+      .split-resizer { display: none !important; }
+      .browser-pane.open { position: fixed; top: 60px; bottom: 0; right: 0; width: 100%; min-width: 0; z-index: 30; }
+    }
     }
     @media (max-width: 520px) {
       .topbar { padding: 0 10px; }
@@ -1143,10 +1163,11 @@
           </section>
         </div>
 
-        <!-- Split View Browser -->
-        <!-- Split View Browser -->
+        <div class="split-resizer" id="splitResizer" title="Drag to resize Split View"></div>
+
         <!-- Split View Browser -->
         <section class="browser-pane" id="browserPane">
+
           <div class="browser-bar">
             <input id="browserUrlInput" type="text" placeholder="Enter any URL or YouTube video link..." />
             <button class="secondary-btn" id="browserGoBtn" type="button">Go</button>
@@ -3156,6 +3177,33 @@
       toggleBrowserBtn.classList.toggle("active", browserPane.classList.contains("open"));
     });
     closeBrowserBtn.addEventListener("click", () => {
+      const splitResizer = document.getElementById("splitResizer");
+    let isResizingSplit = false;
+
+    splitResizer?.addEventListener("mousedown", (e) => {
+      if (window.innerWidth <= 860) return;
+      isResizingSplit = true;
+      splitResizer.classList.add("active");
+      browserPane.classList.add("resizing");
+      document.body.classList.add("resizing-split");
+      e.preventDefault();
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!isResizingSplit) return;
+      const minW = 340;
+      const maxW = Math.max(minW, Math.floor(window.innerWidth * 0.75));
+      const nextW = Math.min(maxW, Math.max(minW, window.innerWidth - e.clientX));
+      browserPane.style.setProperty("--split-width", `${nextW}px`);
+    });
+
+    window.addEventListener("mouseup", () => {
+      if (!isResizingSplit) return;
+      isResizingSplit = false;
+      splitResizer?.classList.remove("active");
+      browserPane.classList.remove("resizing");
+      document.body.classList.remove("resizing-split");
+    });
       browserPane.classList.remove("open");
       toggleBrowserBtn.classList.remove("active");
     });
