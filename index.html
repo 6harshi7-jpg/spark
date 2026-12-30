@@ -2414,7 +2414,7 @@
       },
       get_device_info() {
         return `Time: ${new Date().toLocaleString()} | Online: ${navigator.onLine ? "Yes" : "No"}`;
-      }
+      },
       async get_youtube_transcript({ url }) {
         if (!sb || !currentUser) {
           return "Sign in to Cloud Sync (gear icon, top-right) first to read YouTube transcripts.";
