@@ -867,6 +867,32 @@
       white-space: pre-wrap;
     }
 
+    #browserNewTab {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 32px 24px;
+      gap: 10px;
+      color: var(--text-muted);
+    }
+    #browserNewTab h3 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 600;
+      background: var(--grad);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    #browserNewTab p {
+      margin: 0;
+      max-width: 320px;
+      font-size: 13.5px;
+      line-height: 1.5;
+    }
+
     /* --- Liquid Glass Modal --- */
     .modal-backdrop {
       position: fixed;
@@ -1119,19 +1145,26 @@
 
         <!-- Split View Browser -->
         <!-- Split View Browser -->
+        <!-- Split View Browser -->
         <section class="browser-pane" id="browserPane">
           <div class="browser-bar">
-            <input id="browserUrlInput" type="text" placeholder="Enter any URL..." />
+            <input id="browserUrlInput" type="text" placeholder="Enter any URL or YouTube video link..." />
             <button class="secondary-btn" id="browserGoBtn" type="button">Go</button>
             <button class="primary-btn" id="browserAskBtn" type="button" style="padding:7px 12px; font-size:12px;" title="Ask Spark to summarize this page">Ask Spark</button>
-            <a class="secondary-btn" id="browserExternalBtn" href="https://en.wikipedia.org" target="_blank" rel="noopener noreferrer" style="text-decoration:none; padding:7px 10px; font-size:12px;" title="Open in New Tab">↗</a>
+            <a class="secondary-btn" id="browserExternalBtn" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none; padding:7px 10px; font-size:12px; display:none;" title="Open in New Tab">↗</a>
             <button class="icon-del" id="closeBrowserBtn" type="button" title="Close Split View">X</button>
+          </div>
+          <div id="browserNewTab">
+            <h3>Spark Split View</h3>
+            <p>Paste any webpage or YouTube video link above to browse alongside your chat, or click <strong>Ask Spark</strong> to summarize what's open.</p>
           </div>
           <iframe
             id="browserFrame"
-            src="https://en.wikipedia.org"
+            style="display:none;"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation"
-            referrerpolicy="no-referrer"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+            allowfullscreen
+            referrerpolicy="strict-origin-when-cross-origin"
           ></iframe>
           <div id="browserSnapWrap"></div>
         </section>
@@ -1813,8 +1846,9 @@
 
     const browserSnapWrap = document.getElementById("browserSnapWrap");
     const browserAskBtn = document.getElementById("browserAskBtn");
+    const browserNewTab = document.getElementById("browserNewTab");
 
-    let currentSplitUrl = "https://en.wikipedia.org";
+    let currentSplitUrl = "";
     let currentSplitText = "";
     const splitViewCache = new Map();
 
@@ -1852,6 +1886,9 @@
       currentSplitText = "";
       browserUrlInput.value = fullUrl;
       browserExternalBtn.href = fullUrl;
+      browserNewTab.style.display = "none";
+      browserExternalBtn.style.display = "inline-flex";
+
 
       // 1. Instant hit from in-memory cache
       if (splitViewCache.has(fullUrl)) {
@@ -3122,10 +3159,15 @@
       browserPane.classList.remove("open");
       toggleBrowserBtn.classList.remove("active");
     });
-    browserGoBtn.addEventListener("click", () => openInBuiltInBrowser(browserUrlInput.value));
-    browserUrlInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") { e.preventDefault(); openInBuiltInBrowser(browserUrlInput.value); }
-    });
+    browserGoBtn.addEventListener("click", () => {
+   if (browserUrlInput.value.trim()) openInBuiltInBrowser(browserUrlInput.value);
+ });
+ browserUrlInput.addEventListener("keydown", (e) => {
+   if (e.key === "Enter") {
+     e.preventDefault();
+     if (browserUrlInput.value.trim()) openInBuiltInBrowser(browserUrlInput.value);
+   }
+ });
 
     function openSettings() {
       apiKeyInput.value = getApiKey();
