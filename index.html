@@ -2545,21 +2545,29 @@
       };
     }
 
+    const FALLBACK_MODELS = [MODEL_ID, "openai/gpt-oss-20b", "llama-3.3-70b-versatile"];
+
     async function callGroq(apiKey, messages, useVision = false) {
-      const resp = await fetch(GROQ_CHAT_URL, {
-        method: "POST",
-        headers: { "Authorization": "Bearer " + apiKey, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: useVision ? VISION_MODEL_ID : MODEL_ID,
-          messages,
-          tools: TOOLS_SCHEMA,
-          tool_choice: "auto",
-          temperature: 0.4,
-          max_completion_tokens: 2000
-        })
-      });
-      if (!resp.ok) throw new Error(`API Error ${resp.status}: ${await resp.text()}`);
-      return resp.json();
+      const modelsToTry = useVision ? [VISION_MODEL_ID] : FALLBACK_MODELS;
+      let lastError = "";
+      for (const model of modelsToTry) {
+        const resp = await fetch(GROQ_CHAT_URL, {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + apiKey, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model,
+            messages,
+            tools: TOOLS_SCHEMA,
+            tool_choice: "auto",
+            temperature: 0.4,
+            max_completion_tokens: 2000
+          })
+        });
+        if (resp.ok) return resp.json();
+        lastError = `API Error ${resp.status}: ${await resp.text()}`;
+        if (resp.status !== 429) throw new Error(lastError);
+      }
+      throw new Error(lastError);
     }
 
     async function sendUserMessage(userText, images = []) {
