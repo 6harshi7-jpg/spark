@@ -2415,6 +2415,28 @@
       get_device_info() {
         return `Time: ${new Date().toLocaleString()} | Online: ${navigator.onLine ? "Yes" : "No"}`;
       }
+      async get_youtube_transcript({ url }) {
+        if (!sb || !currentUser) {
+          return "Sign in to Cloud Sync (gear icon, top-right) first to read YouTube transcripts.";
+        }
+        const { data: sessionData } = await sb.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        const { data, error } = await sb.functions.invoke("spark-yt-transcript", {
+          body: { url },
+          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined
+        });
+        if (error) {
+          let detail = error.message || "Transcript fetch failed";
+          try {
+            if (error.context && typeof error.context.json === "function") {
+              const errBody = await error.context.json();
+              if (errBody?.error) detail = errBody.error;
+            }
+          } catch {}
+          return `Could not fetch transcript: ${detail}`;
+        }
+        return `Title: ${data.title} (${data.language})\n\n${data.transcript}`;
+      },
     };
 
     const WRITE_TOOL_META = {
@@ -2439,6 +2461,7 @@
       { type: "function", function: { name: "forget_fact", description: "Remove an outdated or corrected personal fact from memory.", parameters: { type: "object", properties: { keyword: { type: "string" } }, required: ["keyword"] } } },
       { type: "function", function: { name: "web_search", description: "Search the live internet right now for real-time info: movie showtimes, YouTube videos & exact watch URLs, news, prices, or current events.", parameters: { type: "object", properties: { query: { type: "string", description: "Specific search query including cinema/location and today's date when relevant" } }, required: ["query"] } } },
       { type: "function", function: { name: "run_background_task", description: "Start a cloud background research task when the user asks to research or run something in the background and notify them when done.", parameters: { type: "object", properties: { prompt: { type: "string", description: "Detailed research instructions for the background worker" } }, required: ["prompt"] } } },
+      { type: "function", function: { name: "get_youtube_transcript", description: "Fetch the timestamped spoken transcript of a YouTube video URL so you can summarize it, pull quotes, or answer questions about what is said in the video.", parameters: { type: "object", properties: { url: { type: "string", description: "Full YouTube watch, shorts, or youtu.be URL" } }, required: ["url"] } } },
       { type: "function", function: { name: "open_in_browser", description: "ONLY call when the user explicitly asks to open a website inside Split View. NEVER use this to search for showtimes, YouTube videos, or live info—call web_search instead.", parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] } } },
       { type: "function", function: { name: "get_device_info", description: "Get current date/time.", parameters: { type: "object", properties: {} } } }
     ];
@@ -2464,7 +2487,7 @@
         "5. For health topics, encourage healthy habits and remind the user you are not a doctor for medical issues. Never output raw base64 image data.\n" +
         `6. Live Web & Movie Showtime Research (\`web_search\`): ALWAYS call \`web_search\` (never \`open_in_browser\`) for current events, YouTube video lookups, or cinema showtimes, using today's real date (${today}). Present showtimes in a clean Markdown table (Cinema | Movie | Times | Format | Booking Link).\n` +
         "7. Background Mode (`run_background_task`): When the user explicitly asks to research or run something in the background (or 'notify me when done'), call `run_background_task` with a clear prompt and let them know it is running in Background Jobs.\n" +
-        "8. YouTube Videos: Call `web_search` to find real `https://www.youtube.com/watch?v=...` URLs and include the full link in your reply—the UI automatically renders a playable inline YouTube player. Only call `open_in_browser` if the user explicitly asks to open a site in Split View." +
+        "8. YouTube Videos: When the user pastes a YouTube link and asks to summarize, explain, or answer questions about it, call `get_youtube_transcript` to read the actual spoken captions with timestamps. When searching for videos, call `web_search` to find real `https://www.youtube.com/watch?v=...` URLs and include the full link—the UI renders a playable inline player. Only call `open_in_browser` if the user explicitly asks to open a site in Split View." +
         memBlock +
         healthBlock
       );
