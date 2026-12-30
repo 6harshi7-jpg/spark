@@ -2437,6 +2437,46 @@
         }
         return `Title: ${data.title} (${data.language})\n\n${data.transcript}`;
       },
+      async check_live_webpage({ url }) {
+        if (!sb || !currentUser) {
+          return "Sign in to Cloud Sync (gear icon, top-right) first to use the live browser checker.";
+        }
+        const { data: sessionData } = await sb.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        const { data, error } = await sb.functions.invoke("super-task", {
+          body: { url },
+          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined
+        });
+        if (error) {
+          let detail = error.message || "Live browser check failed";
+          try {
+            if (error.context && typeof error.context.json === "function") {
+              const errBody = await error.context.json();
+              if (errBody?.error) detail = errBody.error;
+            }
+          } catch {}
+          return `Could not load live page: ${detail}`;
+        }
+        if (data?.screenshot) {
+          welcomeScreen.style.display = "none";
+          const row = document.createElement("div");
+          row.className = "msg-row spark";
+          const bubble = document.createElement("div");
+          bubble.className = "msg-bubble";
+          const img = document.createElement("img");
+          img.className = "msg-img";
+          img.src = data.screenshot;
+          img.alt = "Live page screenshot";
+          img.title = "Click to zoom";
+          img.style.maxWidth = "100%";
+          img.addEventListener("click", () => img.classList.toggle("expanded"));
+          bubble.appendChild(img);
+          row.appendChild(bubble);
+          chatLog.appendChild(row);
+          chatScroll.scrollTop = chatScroll.scrollHeight;
+        }
+        return `[Live rendered page: ${data?.url || url}]${data?.screenshot ? " (A live screenshot was already displayed to the user in chat.)" : ""}\n\n${data?.text || "No text found."}`;
+      },
     };
 
     const WRITE_TOOL_META = {
@@ -2462,6 +2502,7 @@
       { type: "function", function: { name: "web_search", description: "Search the live internet right now for real-time info: movie showtimes, YouTube videos & exact watch URLs, news, prices, or current events.", parameters: { type: "object", properties: { query: { type: "string", description: "Specific search query including cinema/location and today's date when relevant" } }, required: ["query"] } } },
       { type: "function", function: { name: "run_background_task", description: "Start a cloud background research task when the user asks to research or run something in the background and notify them when done.", parameters: { type: "object", properties: { prompt: { type: "string", description: "Detailed research instructions for the background worker" } }, required: ["prompt"] } } },
       { type: "function", function: { name: "get_youtube_transcript", description: "Fetch the timestamped spoken transcript of a YouTube video URL so you can summarize it, pull quotes, or answer questions about what is said in the video.", parameters: { type: "object", properties: { url: { type: "string", description: "Full YouTube watch, shorts, or youtu.be URL" } }, required: ["url"] } } },
+      { type: "function", function: { name: "check_live_webpage", description: "Open a JavaScript-heavy webpage (such as a GSC or TGV cinema showtime or seat-map URL) in a real headless browser, display a live screenshot to the user, and return the rendered page text.", parameters: { type: "object", properties: { url: { type: "string", description: "Full http(s) URL to render and inspect" } }, required: ["url"] } } },
       { type: "function", function: { name: "open_in_browser", description: "ONLY call when the user explicitly asks to open a website inside Split View. NEVER use this to search for showtimes, YouTube videos, or live info—call web_search instead.", parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] } } },
       { type: "function", function: { name: "get_device_info", description: "Get current date/time.", parameters: { type: "object", properties: {} } } }
     ];
@@ -2485,7 +2526,7 @@
         "3. Tasks (`add_task`): When the user states something concrete they need to do, proactively add it with `add_task`.\n" +
         "4. Reply naturally to the user's message—the UI already displays an auto-save confirmation badge. NEVER claim you added a task, note, memory, or health entry unless you actually called that tool in this turn.\n" +
         "5. For health topics, encourage healthy habits and remind the user you are not a doctor for medical issues. Never output raw base64 image data.\n" +
-        `6. Live Web & Movie Showtime Research (\`web_search\`): ALWAYS call \`web_search\` (never \`open_in_browser\`) for current events, YouTube video lookups, or cinema showtimes, using today's real date (${today}). Present showtimes in a clean Markdown table (Cinema | Movie | Times | Format | Booking Link).\n` +
+        `6. Live Web, Cinema Showtimes & Seat Maps (\`web_search\` & \`check_live_webpage\`): Call \`web_search\` for current events, showtimes, or booking URLs using today's real date (${today}), and present showtimes in a clean Markdown table (Cinema | Movie | Times | Format | Booking Link). When the user asks to check live cinema seats or inspect a specific GSC/TGV booking or JS-heavy URL, call \`check_live_webpage\` with that URL—the UI automatically displays the live screenshot in chat, so summarize the rendered details cleanly.` +
         "7. Background Mode (`run_background_task`): When the user explicitly asks to research or run something in the background (or 'notify me when done'), call `run_background_task` with a clear prompt and let them know it is running in Background Jobs.\n" +
         "8. YouTube Videos: When the user pastes a YouTube link and asks to summarize, explain, or answer questions about it, call `get_youtube_transcript` to read the actual spoken captions with timestamps. When searching for videos, call `web_search` to find real `https://www.youtube.com/watch?v=...` URLs and include the full link—the UI renders a playable inline player. Only call `open_in_browser` if the user explicitly asks to open a site in Split View." +
         memBlock +
