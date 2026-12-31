@@ -1990,12 +1990,79 @@
       return fullUrl;
     }
 
+    function looksLikeUrl(raw) {
+      const clean = String(raw || "").trim();
+      return /^https?:\/\//i.test(clean) || (!/\s/.test(clean) && clean.includes("."));
+    }
+
+    function syncResizerVisibility() {
+      const resizer = document.getElementById("splitResizer");
+      resizer?.classList.toggle("show", browserPane.classList.contains("open"));
+    }
+
+    async function runSplitSearch(query) {
+      currentSplitUrl = "";
+      currentSplitText = "";
+      browserUrlInput.value = query;
+      browserNewTab.style.display = "none";
+      browserExternalBtn.href = "https://www.google.com/search?q=" + encodeURIComponent(query);
+      browserExternalBtn.style.display = "inline-flex";
+      browserFrame.style.display = "none";
+      browserSnapWrap.classList.add("show");
+
+      if (!getApiKey()) {
+        browserSnapWrap.innerHTML = `<div class="snap-text-box">Save your Groq API key in Settings (gear icon) to search directly in Split View.</div>`;
+        return;
+      }
+
+      browserSnapWrap.innerHTML = `<div class="snap-text-box">Searching the web for "${query}"...</div>`;
+
+      try {
+        const raw = await TOOL_FUNCTIONS.web_search({ query });
+        const cleanText = String(raw || "").replace(/^\[Live Web Search Results\]\s*/i, "").trim();
+        currentSplitText = cleanText;
+
+        browserSnapWrap.innerHTML = "";
+        const box = document.createElement("div");
+        box.className = "snap-text-box md-content";
+        box.style.whiteSpace = "normal";
+        renderMarkdownInto(box, cleanText || "No results found.");
+
+        // Keep clicked search results inside Split View instead of opening a new tab
+        box.querySelectorAll("a").forEach((a) => {
+          a.addEventListener("click", (e) => {
+            e.preventDefault();
+            openInBuiltInBrowser(a.href);
+          });
+        });
+
+        browserSnapWrap.appendChild(box);
+      } catch (err) {
+        browserSnapWrap.innerHTML = `<div class="snap-text-box">Search failed: ${err.message}</div>`;
+      }
+    }
+
+    function openInBuiltInBrowser(rawInput) {
+      const clean = String(rawInput || "").trim();
+      if (!clean) return "";
+      browserPane.classList.add("open");
+      toggleBrowserBtn.classList.add("active");
+      syncResizerVisibility();
+      if (!looksLikeUrl(clean)) {
+        runSplitSearch(clean);
+        return clean;
+      }
+      const fullUrl = normalizeUrl(clean);
+      loadSplitView(fullUrl);
+      return fullUrl;
+    }
+
     browserAskBtn?.addEventListener("click", () => {
-      const url = normalizeUrl(browserUrlInput.value || currentSplitUrl);
+      const label = currentSplitUrl || browserUrlInput.value.trim();
       if (currentSplitText) {
-        sendUserMessage(`Summarize this page I have open in Split View (${url}):\n\n${currentSplitText.slice(0, 4500)}`);
-      } else {
-        sendUserMessage(`Read and summarize this page I have open in Split View: ${url}`);
+        sendUserMessage(`Summarize this page I have open in Split View (${label}):\n\n${currentSplitText.slice(0, 4500)}`);
+      } else if (label) {
+        sendUserMessage(`Read and summarize this page I have open in Split View: ${label}`);
       }
     });
 
