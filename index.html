@@ -2018,8 +2018,10 @@
       browserSnapWrap.innerHTML = `<div class="snap-text-box">Searching the web for "${query}"...</div>`;
 
       try {
-        const raw = await TOOL_FUNCTIONS.web_search({ query });
-        const cleanText = String(raw || "").replace(/^\[Live Web Search Results\]\s*/i, "").trim();
+        const raw = await TOOL_FUNCTIONS.web_search({
+          query: `Search the live web for "${query}" and return the top 5–8 results as clickable Markdown links with a brief 1-line summary for each.`
+        });
+        const cleanText = String(raw || "").replace(/^\[Live[^\]]*\]\s*/i, "").trim();
         currentSplitText = cleanText;
 
         browserSnapWrap.innerHTML = "";
