@@ -1835,14 +1835,18 @@
     // --- Split View Browser & YouTube ---
     function normalizeUrl(raw) {
       let clean = String(raw || "").trim();
-      if (!clean) return "https://en.wikipedia.org";
+      if (!clean) return "";
+      const looksLikeUrl = /^https?:\/\//i.test(clean) || (!/\s/.test(clean) && clean.includes("."));
+      if (!looksLikeUrl) {
+        return "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(clean);
+      }
       if (!/^https?:\/\//i.test(clean)) clean = "https://" + clean;
       try {
         const u = new URL(clean);
-        if (u.protocol !== "http:" && u.protocol !== "https:") return "https://en.wikipedia.org";
+        if (u.protocol !== "http:" && u.protocol !== "https:") return "";
         return u.href;
       } catch {
-        return "https://en.wikipedia.org/wiki/Special:Search?search=" + encodeURIComponent(raw);
+        return "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(raw);
       }
     }
 
