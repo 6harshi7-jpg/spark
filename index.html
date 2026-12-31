@@ -801,13 +801,17 @@
     .browser-pane.resizing { transition: none; }
     .split-resizer {
       display: none;
-      width: 6px;
+      width: 8px;
       cursor: col-resize;
       flex-shrink: 0;
-      background: transparent;
+      background: rgba(255, 255, 255, 0.06);
+      border-left: 1px solid rgba(255, 255, 255, 0.12);
       transition: background 0.15s ease;
-      z-index: 20;
+      z-index: 25;
     }
+    .split-resizer.show { display: block; }
+    .split-resizer:hover,
+    .split-resizer.active { background: rgba(147, 197, 253, 0.55); }
     .split-resizer:hover,
     .split-resizer.active { background: rgba(147, 197, 253, 0.45); }
     .content-split:has(.browser-pane.open) .split-resizer { display: block; }
@@ -1968,10 +1972,16 @@
       }
     }
 
+    function syncResizerVisibility() {
+      const resizer = document.getElementById("splitResizer");
+      resizer?.classList.toggle("show", browserPane.classList.contains("open"));
+    }
+
     function openInBuiltInBrowser(rawUrl) {
       const fullUrl = normalizeUrl(rawUrl);
       browserPane.classList.add("open");
       toggleBrowserBtn.classList.add("active");
+      syncResizerVisibility();
       loadSplitView(fullUrl);
       return fullUrl;
     }
@@ -3175,18 +3185,12 @@
     toggleBrowserBtn.addEventListener("click", () => {
       browserPane.classList.toggle("open");
       toggleBrowserBtn.classList.toggle("active", browserPane.classList.contains("open"));
+      syncResizerVisibility();
     });
     closeBrowserBtn.addEventListener("click", () => {
-      const splitResizer = document.getElementById("splitResizer");
-    let isResizingSplit = false;
-
-    splitResizer?.addEventListener("mousedown", (e) => {
-      if (window.innerWidth <= 860) return;
-      isResizingSplit = true;
-      splitResizer.classList.add("active");
-      browserPane.classList.add("resizing");
-      document.body.classList.add("resizing-split");
-      e.preventDefault();
+      browserPane.classList.remove("open");
+      toggleBrowserBtn.classList.remove("active");
+      syncResizerVisibility();
     });
 
     window.addEventListener("mousemove", (e) => {
