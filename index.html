@@ -795,8 +795,6 @@
       transition: width 0.24s ease;
       flex-shrink: 0;
     }
-    .browser-pane.open { width: 45%; min-width: 340px; border-left: 1px solid var(--glass-border); }
-    .browser-bar {
     .browser-pane.open { width: var(--split-width, 45%); min-width: 340px; border-left: 1px solid var(--glass-border); }
     .browser-pane.resizing { transition: none; }
     .split-resizer {
@@ -812,11 +810,10 @@
     .split-resizer.show { display: block; }
     .split-resizer:hover,
     .split-resizer.active { background: rgba(147, 197, 253, 0.55); }
-    .split-resizer:hover,
-    .split-resizer.active { background: rgba(147, 197, 253, 0.45); }
     .content-split:has(.browser-pane.open) .split-resizer { display: block; }
     body.resizing-split { user-select: none; cursor: col-resize; }
     body.resizing-split iframe { pointer-events: none; }
+    .browser-bar {
       display: flex;
       align-items: center;
       gap: 6px;
@@ -1192,7 +1189,7 @@
           <div class="browser-bar">
             <input id="browserUrlInput" type="text" placeholder="Enter URL or search..." />
             <button class="secondary-btn" id="browserGoBtn" type="button">Go</button>
-            <button class="primary-btn" id="launchChromeBtn" type="button" style="display:none;">
+            <button class="primary-btn" id="launchChromeBtn" type="button" style="display:none;">Chrome</button>
             <button class="secondary-btn" id="browserAskBtn" type="button" style="padding:7px 11px; font-size:12px;" title="Ask Spark to summarize this page">Ask Spark</button>
             <a class="secondary-btn" id="browserExternalBtn" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none; padding:7px 10px; font-size:12px; display:none;" title="Open in New Tab">↗</a>
             <button class="icon-del" id="closeBrowserBtn" type="button" title="Close Split View">X</button>
@@ -2224,7 +2221,7 @@
           wrap.appendChild(tbl);
         });
         ytSeen.forEach((ytId) => {
-          const watchUrl = `[https://www.youtube.com/watch?v=$](https://www.youtube.com/watch?v=$){ytId}`;
+          const watchUrl = `https://www.youtube.com/watch?v=${ytId}`;
           const card = document.createElement("div");
           card.className = "yt-card";
           const bar = document.createElement("div");
@@ -2249,7 +2246,7 @@
           const wrap = document.createElement("div");
           wrap.className = "yt-frame-wrap";
           const iframe = document.createElement("iframe");
-          iframe.src = `[https://www.youtube.com/embed/$](https://www.youtube.com/embed/$){encodeURIComponent(ytId)}`;
+          iframe.src = `https://www.youtube.com/embed/${encodeURIComponent(ytId)}`;
           iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
           iframe.allowFullscreen = true;
           iframe.loading = "lazy";
