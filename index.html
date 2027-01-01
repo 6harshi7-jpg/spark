@@ -1192,7 +1192,7 @@
           <div class="browser-bar">
             <input id="browserUrlInput" type="text" placeholder="Enter URL or search..." />
             <button class="secondary-btn" id="browserGoBtn" type="button">Go</button>
-            <button class="primary-btn" id="launchChromeBtn" type="button" style="display:none; ...">
+            <button class="primary-btn" id="launchChromeBtn" type="button" style="display:none;">
             <button class="secondary-btn" id="browserAskBtn" type="button" style="padding:7px 11px; font-size:12px;" title="Ask Spark to summarize this page">Ask Spark</button>
             <a class="secondary-btn" id="browserExternalBtn" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none; padding:7px 10px; font-size:12px; display:none;" title="Open in New Tab">↗</a>
             <button class="icon-del" id="closeBrowserBtn" type="button" title="Close Split View">X</button>
@@ -1200,7 +1200,7 @@
           <div id="browserNewTab">
             <h3>Spark Split View</h3>
             <p>Launch full interactive Chrome for Google Search, YouTube, and WhatsApp Web—or paste a URL above.</p>
-            <button class="primary-btn" id="newTabChromeBtn" type="button" style="margin-top:6px;">Launch Cloud Chrome</button> style="display:none"
+            <button class="primary-btn" id="newTabChromeBtn" type="button" style="display:none">Launch Cloud Chrome</button>
           </div>
           <iframe
             id="browserFrame"
@@ -3408,15 +3408,22 @@
     function navigateWithChrome(raw) {
       const targetUrl = buildSearchOrUrl(raw);
       if (!targetUrl) return;
-
       if (window.self !== window.top) {
-        // Inside Side Panel: navigate the real Brave/Chrome tab right beside Spark
         window.parent.postMessage({ type: "SPARK_NAVIGATE_TAB", url: targetUrl }, "*");
       } else {
-        // Standalone fallback: open directly in a new browser tab
         window.open(targetUrl, "_blank", "noopener,noreferrer");
       }
     }
+
+    browserGoBtn.addEventListener("click", () => {
+      if (browserUrlInput.value.trim()) navigateWithChrome(browserUrlInput.value);
+    });
+    browserUrlInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (browserUrlInput.value.trim()) navigateWithChrome(browserUrlInput.value);
+      }
+    });
 
     function openSettings() {
       apiKeyInput.value = getApiKey();
