@@ -3406,12 +3406,6 @@
       const targetUrl = buildSearchOrUrl(raw);
       if (!targetUrl) return;
       if (window.self !== window.top) {
-        window.parent.postMessage({ type: "SPARK_NAVIGATE_TAB", url: targetUrl }, "*");
-      } else {
-        function navigateWithChrome(raw) {
-      const targetUrl = buildSearchOrUrl(raw);
-      if (!targetUrl) return;
-      if (window.self !== window.top) {
         // Inside Brave Side Panel: navigate the real browser tab beside Spark
         window.parent.postMessage({ type: "SPARK_NAVIGATE_TAB", url: targetUrl }, "*");
       } else {
@@ -3419,9 +3413,6 @@
         openInBuiltInBrowser(raw);
       }
     }
-      }
-    }
-
     browserGoBtn.addEventListener("click", () => {
       if (browserUrlInput.value.trim()) navigateWithChrome(browserUrlInput.value);
     });
