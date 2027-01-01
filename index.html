@@ -912,6 +912,23 @@
       font-size: 13.5px;
       line-height: 1.5;
     }
+    #hyperbeamWrap {
+      display: none;
+      flex: 1;
+      width: 100%;
+      background: #0b0f19;
+      position: relative;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+      font-size: 13.5px;
+    }
+    #hyperbeamWrap.show { display: flex; }
+    #hyperbeamWrap iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+    }
 
     /* --- Liquid Glass Modal --- */
     .modal-backdrop {
@@ -1170,18 +1187,20 @@
         <div class="split-resizer" id="splitResizer" title="Drag to resize Split View"></div>
 
         <!-- Split View Browser -->
+        <!-- Split View Browser -->
         <section class="browser-pane" id="browserPane">
-
           <div class="browser-bar">
-            <input id="browserUrlInput" type="text" placeholder="Enter any URL or YouTube video link..." />
+            <input id="browserUrlInput" type="text" placeholder="Enter URL or search..." />
             <button class="secondary-btn" id="browserGoBtn" type="button">Go</button>
-            <button class="primary-btn" id="browserAskBtn" type="button" style="padding:7px 12px; font-size:12px;" title="Ask Spark to summarize this page">Ask Spark</button>
+            <button class="primary-btn" id="launchChromeBtn" type="button" style="padding:7px 12px; font-size:12px;" title="Start full interactive Cloud Chrome">Chrome</button>
+            <button class="secondary-btn" id="browserAskBtn" type="button" style="padding:7px 11px; font-size:12px;" title="Ask Spark to summarize this page">Ask Spark</button>
             <a class="secondary-btn" id="browserExternalBtn" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none; padding:7px 10px; font-size:12px; display:none;" title="Open in New Tab">↗</a>
             <button class="icon-del" id="closeBrowserBtn" type="button" title="Close Split View">X</button>
           </div>
           <div id="browserNewTab">
             <h3>Spark Split View</h3>
-            <p>Paste any webpage or YouTube video link above to browse alongside your chat, or click <strong>Ask Spark</strong> to summarize what's open.</p>
+            <p>Launch full interactive Chrome for Google Search, YouTube, and WhatsApp Web—or paste a URL above.</p>
+            <button class="primary-btn" id="newTabChromeBtn" type="button" style="margin-top:6px;">Launch Cloud Chrome</button>
           </div>
           <iframe
             id="browserFrame"
@@ -1192,6 +1211,7 @@
             referrerpolicy="strict-origin-when-cross-origin"
           ></iframe>
           <div id="browserSnapWrap"></div>
+          <div id="hyperbeamWrap"></div>
         </section>
       </div>
     </div>
@@ -1876,6 +1896,88 @@
     const browserSnapWrap = document.getElementById("browserSnapWrap");
     const browserAskBtn = document.getElementById("browserAskBtn");
     const browserNewTab = document.getElementById("browserNewTab");
+    const hyperbeamWrap = document.getElementById("hyperbeamWrap");
+    const launchChromeBtn = document.getElementById("launchChromeBtn");
+    const newTabChromeBtn = document.getElementById("newTabChromeBtn");
+    const HB_PROFILE_KEY = "spark_hb_profile_v1";
+    let activeHbSessionId = null;
+
+    async function stopHyperbeamChrome() {
+      const sid = activeHbSessionId;
+      activeHbSessionId = null;
+      hyperbeamWrap.classList.remove("show");
+      hyperbeamWrap.innerHTML = "";
+      if (launchChromeBtn) launchChromeBtn.textContent = "Chrome";
+      if (!sid || !sb || !currentUser) return;
+      try {
+        const { data: sessionData } = await sb.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        await sb.functions.invoke("super-task", {
+          body: { mode: "hyperbeam_stop", sessionId: sid },
+          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined
+        });
+      } catch {}
+    }
+
+    async function startHyperbeamChrome() {
+      if (activeHbSessionId) {
+        await stopHyperbeamChrome();
+        browserNewTab.style.display = "flex";
+        return;
+      }
+      if (!sb || !currentUser) {
+        browserNewTab.style.display = "none";
+        hyperbeamWrap.classList.add("show");
+        hyperbeamWrap.textContent = "Sign in to Cloud Sync (gear icon) first to launch Cloud Chrome.";
+        return;
+      }
+
+      browserPane.classList.add("open");
+      toggleBrowserBtn.classList.add("active");
+      syncResizerVisibility();
+      browserNewTab.style.display = "none";
+      browserFrame.style.display = "none";
+      browserSnapWrap.classList.remove("show");
+      hyperbeamWrap.classList.add("show");
+      hyperbeamWrap.textContent = "Booting Cloud Chrome...";
+      if (launchChromeBtn) launchChromeBtn.disabled = true;
+
+      try {
+        const { data: sessionData } = await sb.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        const savedProfileId = localStorage.getItem(HB_PROFILE_KEY) || "";
+        const isMobile = window.innerWidth <= 860;
+
+        const { data, error } = await sb.functions.invoke("super-task", {
+          body: { mode: "hyperbeam_start", profileId: savedProfileId, isMobile },
+          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined
+        });
+
+        if (error || !data?.embed_url) {
+          throw new Error(data?.error || error?.message || "Failed to start Cloud Chrome.");
+        }
+
+        activeHbSessionId = data.session_id;
+        if (data.profile_id) localStorage.setItem(HB_PROFILE_KEY, data.profile_id);
+
+        hyperbeamWrap.innerHTML = "";
+        const hbFrame = document.createElement("iframe");
+        hbFrame.src = data.embed_url;
+        hbFrame.allow = "clipboard-read; clipboard-write; microphone; camera; fullscreen; autoplay";
+        hbFrame.allowFullscreen = true;
+        hyperbeamWrap.appendChild(hbFrame);
+
+        if (launchChromeBtn) launchChromeBtn.textContent = "Stop Chrome";
+      } catch (err) {
+        hyperbeamWrap.textContent = `Could not launch Cloud Chrome: ${err.message}`;
+      } finally {
+        if (launchChromeBtn) launchChromeBtn.disabled = false;
+      }
+    }
+
+    launchChromeBtn?.addEventListener("click", startHyperbeamChrome);
+    newTabChromeBtn?.addEventListener("click", startHyperbeamChrome);
+    window.addEventListener("beforeunload", () => { if (activeHbSessionId) stopHyperbeamChrome(); });
 
     let currentSplitUrl = "";
     let currentSplitText = "";
@@ -3261,6 +3363,7 @@
       syncResizerVisibility();
     });
     closeBrowserBtn.addEventListener("click", () => {
+      stopHyperbeamChrome();
       browserPane.classList.remove("open");
       toggleBrowserBtn.classList.remove("active");
       syncResizerVisibility();
