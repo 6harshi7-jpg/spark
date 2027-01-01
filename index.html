@@ -3513,12 +3513,14 @@
     }
     window.addEventListener("message", (event) => {
       if (event.data?.type !== "SPARK_READ_TAB") return;
-      const { title, url, text } = event.data;
+      const { title, url, text, prompt, isYouTube } = event.data;
+      const label = isYouTube ? "YouTube video transcript" : "webpage";
+      const instruction = prompt || `Summarize this ${label}`;
       if (!text) {
-        sendUserMessage(`Summarize this page I have open: ${title} (${url})`);
+        sendUserMessage(`${instruction}: ${title} (${url})`);
         return;
       }
-      sendUserMessage(`Summarize this page I'm viewing (${title} — ${url}):\n\n${text}`);
+      sendUserMessage(`${instruction} (${title} — ${url}):\n\n${text}`);
     });
   </script>
 </body>
