@@ -3368,7 +3368,17 @@
       toggleBrowserBtn.classList.remove("active");
       syncResizerVisibility();
     });
+    const splitResizer = document.getElementById("splitResizer");
+    let isResizingSplit = false;
 
+    splitResizer?.addEventListener("mousedown", (e) => {
+      if (window.innerWidth <= 860) return;
+      isResizingSplit = true;
+      splitResizer.classList.add("active");
+      browserPane.classList.add("resizing");
+      document.body.classList.add("resizing-split");
+      e.preventDefault();
+    });
     window.addEventListener("mousemove", (e) => {
       if (!isResizingSplit) return;
       const minW = 340;
