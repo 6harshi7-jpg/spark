@@ -3511,6 +3511,15 @@
     } else {
       updateAuthUI();
     }
+    window.addEventListener("message", (event) => {
+      if (event.data?.type !== "SPARK_READ_TAB") return;
+      const { title, url, text } = event.data;
+      if (!text) {
+        sendUserMessage(`Summarize this page I have open: ${title} (${url})`);
+        return;
+      }
+      sendUserMessage(`Summarize this page I'm viewing (${title} — ${url}):\n\n${text}`);
+    });
   </script>
 </body>
 </html>
